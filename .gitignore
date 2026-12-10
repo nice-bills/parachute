@@ -1,0 +1,12 @@
+.keys/
+node_modules/
+target/
+.env
+.env.local
+.next/
+*.log
+data/cache/
+program/target/
+deploy.local.json
+.env*.local
+!.env.example

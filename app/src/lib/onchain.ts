@@ -1,0 +1,196 @@
+// Parachute program client: PDAs, instruction builders and account decoders.
+// Written by hand against program/programs/parachute/src/lib.rs (the program ships no IDL).
+import { PublicKey, TransactionInstruction, SystemProgram, SYSVAR_INSTRUCTIONS_PUBKEY, Ed25519Program } from "@solana/web3.js";
+import { TOKEN_PROGRAM_ID } from "@solana/spl-token";
+import { sha256 } from "@noble/hashes/sha2";
+
+export const PROGRAM_ID = new PublicKey(process.env.NEXT_PUBLIC_PROGRAM_ID ?? "4YkSwpGscvPzYvd7ghuKXaEc6tqg7K9y8MKfX5sKtSNP");
+export const RPC_URL = process.env.NEXT_PUBLIC_RPC_URL ?? "https://api.devnet.solana.com";
+export const USDC_DECIMALS = 6;
+export const PRICE_SCALE = 10n ** 18n;
+
+const enc = new TextEncoder();
+export const pda = (...seeds: (Uint8Array | Buffer)[]) => PublicKey.findProgramAddressSync(seeds, PROGRAM_ID)[0];
+export const configPda = () => pda(enc.encode("config"));
+export const vaultPda = () => pda(enc.encode("vault"));
+export const lpPda = (owner: PublicKey) => pda(enc.encode("lp"), owner.toBytes());
+export const policyPda = (id: bigint) => pda(enc.encode("policy"), u64(id));
+export const indexPda = (mint: PublicKey) => pda(enc.encode("index"), mint.toBytes());
+
+// ---------- byte helpers ----------
+export function u64(v: bigint): Uint8Array {
+  const b = new Uint8Array(8);
+  new DataView(b.buffer).setBigUint64(0, v, true);
+  return b;
+}
+export function i64(v: bigint): Uint8Array {
+  const b = new Uint8Array(8);
+  new DataView(b.buffer).setBigInt64(0, v, true);
+  return b;
+}
+export function u128(v: bigint): Uint8Array {
+  return concat(u64(v & 0xffffffffffffffffn), u64(v >> 64n));
+}
+export function u16(v: number): Uint8Array {
+  const b = new Uint8Array(2);
+  new DataView(b.buffer).setUint16(0, v, true);
+  return b;
+}
+export function concat(...parts: Uint8Array[]): Uint8Array {
+  const out = new Uint8Array(parts.reduce((a, p) => a + p.length, 0));
+  let o = 0;
+  for (const p of parts) (out.set(p, o), (o += p.length));
+  return out;
+}
+const disc = (name: string) => sha256(enc.encode(`global:${name}`)).slice(0, 8);
+const accDisc = (name: string) => sha256(enc.encode(`account:${name}`)).slice(0, 8);
+
+/** USD price as a 1e18-scaled integer, exact to 12 significant digits. */
+export function priceToU128(usd: number): bigint {
+  const s = usd.toExponential(12); // d.dddddddddddde±x
+  const [m, e] = s.split("e");
+  const digits = BigInt(m.replace(".", ""));
+  const exp = Number(e) - 12 + 18;
+  return exp >= 0 ? digits * 10n ** BigInt(exp) : digits / 10n ** BigInt(-exp);
+}
+export const u128ToPrice = (v: bigint) => Number(v) / 1e18;
+
+// ---------- signed messages ----------
+export type Quote = {
+  policyId: bigint;
+  buyer: PublicKey;
+  coveredMint: PublicKey;
+  cover: bigint; // USDC base units
+  premium: bigint;
+  s0: bigint;
+  floor: bigint;
+  limit: bigint;
+  start: bigint;
+  expiry: bigint;
+  validUntil: bigint;
+};
+
+export function quoteBody(q: Quote): Uint8Array {
+  return concat(
+    u64(q.policyId), q.buyer.toBytes(), q.coveredMint.toBytes(), u64(q.cover), u64(q.premium),
+    u128(q.s0), u128(q.floor), u128(q.limit), i64(q.start), i64(q.expiry), i64(q.validUntil),
+  );
+}
+export const quoteMessage = (q: Quote) => concat(enc.encode("PARACHUTE_QUOTE1"), quoteBody(q));
+export const settleMessage = (policy: PublicKey, mint: PublicKey, price: bigint, expiry: bigint) =>
+  concat(enc.encode("PARACHUTE_SETTL1"), policy.toBytes(), mint.toBytes(), u128(price), i64(expiry));
+
+// ---------- instructions ----------
+const meta = (pubkey: PublicKey, isWritable = false, isSigner = false) => ({ pubkey, isSigner, isWritable });
+
+export function ed25519Ix(oracle: PublicKey, message: Uint8Array, signature: Uint8Array) {
+  return Ed25519Program.createInstructionWithPublicKey({ publicKey: oracle.toBytes(), message, signature });
+}
+
+export function initializeIx(admin: PublicKey, usdcMint: PublicKey, oracle: PublicKey, maxUtilBps: number) {
+  return new TransactionInstruction({
+    programId: PROGRAM_ID,
+    keys: [meta(admin, true, true), meta(configPda(), true), meta(usdcMint), meta(vaultPda(), true), meta(TOKEN_PROGRAM_ID), meta(SystemProgram.programId)],
+    data: Buffer.from(concat(disc("initialize"), oracle.toBytes(), u16(maxUtilBps))),
+  });
+}
+
+export function depositIx(depositor: PublicKey, depositorUsdc: PublicKey, amount: bigint) {
+  return new TransactionInstruction({
+    programId: PROGRAM_ID,
+    keys: [meta(depositor, true, true), meta(configPda(), true), meta(vaultPda(), true), meta(depositorUsdc, true), meta(lpPda(depositor), true), meta(TOKEN_PROGRAM_ID), meta(SystemProgram.programId)],
+    data: Buffer.from(concat(disc("deposit"), u64(amount))),
+  });
+}
+
+export function withdrawIx(owner: PublicKey, ownerUsdc: PublicKey, shares: bigint) {
+  return new TransactionInstruction({
+    programId: PROGRAM_ID,
+    keys: [meta(owner, false, true), meta(configPda(), true), meta(vaultPda(), true), meta(ownerUsdc, true), meta(lpPda(owner), true), meta(TOKEN_PROGRAM_ID)],
+    data: Buffer.from(concat(disc("withdraw"), u64(shares))),
+  });
+}
+
+export function buyPolicyIx(q: Quote, buyerUsdc: PublicKey) {
+  return new TransactionInstruction({
+    programId: PROGRAM_ID,
+    keys: [
+      meta(q.buyer, true, true), meta(configPda(), true), meta(vaultPda(), true), meta(buyerUsdc, true),
+      meta(q.coveredMint), meta(policyPda(q.policyId), true), meta(SYSVAR_INSTRUCTIONS_PUBKEY),
+      meta(TOKEN_PROGRAM_ID), meta(SystemProgram.programId),
+    ],
+    data: Buffer.from(concat(disc("buy_policy"), quoteBody(q))),
+  });
+}
+
+export function settlePolicyIx(cranker: PublicKey, policy: PublicKey, ownerUsdc: PublicKey, settlePrice: bigint) {
+  return new TransactionInstruction({
+    programId: PROGRAM_ID,
+    keys: [meta(cranker, false, true), meta(configPda(), true), meta(vaultPda(), true), meta(policy, true), meta(ownerUsdc, true), meta(SYSVAR_INSTRUCTIONS_PUBKEY), meta(TOKEN_PROGRAM_ID)],
+    data: Buffer.from(concat(disc("settle_policy"), u128(settlePrice))),
+  });
+}
+
+export function publishIndexIx(oracle: PublicKey, mint: PublicKey, price: bigint, ratesBps: number[], pAnyBps: number[]) {
+  return new TransactionInstruction({
+    programId: PROGRAM_ID,
+    keys: [meta(oracle, true, true), meta(configPda()), meta(indexPda(mint), true), meta(SystemProgram.programId)],
+    data: Buffer.from(concat(disc("publish_index"), mint.toBytes(), u128(price), ...ratesBps.map(u16), ...pAnyBps.map(u16))),
+  });
+}
+
+// ---------- decoders ----------
+class R {
+  o = 8;
+  constructor(private d: Uint8Array) {}
+  private dv() { return new DataView(this.d.buffer, this.d.byteOffset, this.d.byteLength); }
+  pk() { const p = new PublicKey(this.d.slice(this.o, this.o + 32)); this.o += 32; return p; }
+  u64() { const v = this.dv().getBigUint64(this.o, true); this.o += 8; return v; }
+  i64() { const v = this.dv().getBigInt64(this.o, true); this.o += 8; return v; }
+  u128() { const lo = this.u64(); const hi = this.u64(); return lo + (hi << 64n); }
+  u16() { const v = this.dv().getUint16(this.o, true); this.o += 2; return v; }
+  u8() { return this.d[this.o++]; }
+}
+const same = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((x, i) => x === b[i]);
+
+export type Config = ReturnType<typeof decodeConfig>;
+export function decodeConfig(d: Uint8Array) {
+  if (!same(d.slice(0, 8), accDisc("Config"))) throw new Error("not a Config account");
+  const r = new R(d);
+  return {
+    admin: r.pk(), oracle: r.pk(), usdcMint: r.pk(), vault: r.pk(), totalShares: r.u64(), reserved: r.u64(),
+    maxUtilBps: r.u16(), policiesSold: r.u64(), premiumsEarned: r.u64(), claimsPaid: r.u64(), bump: r.u8(), vaultBump: r.u8(),
+  };
+}
+
+export type Policy = ReturnType<typeof decodePolicy>;
+export const POLICY_DISC = () => accDisc("Policy");
+export function decodePolicy(d: Uint8Array) {
+  if (!same(d.slice(0, 8), accDisc("Policy"))) throw new Error("not a Policy account");
+  const r = new R(d);
+  return {
+    policyId: r.u64(), owner: r.pk(), coveredMint: r.pk(), cover: r.u64(), premium: r.u64(), s0: r.u128(),
+    floor: r.u128(), limit: r.u128(), start: r.i64(), expiry: r.i64(), maxPayout: r.u64(), status: r.u8(),
+    settlePrice: r.u128(), payout: r.u64(), bump: r.u8(),
+  };
+}
+
+export function decodeLp(d: Uint8Array) {
+  if (!same(d.slice(0, 8), accDisc("LpPosition"))) throw new Error("not an LpPosition account");
+  const r = new R(d);
+  return { owner: r.pk(), shares: r.u64(), bump: r.u8() };
+}
+
+export const INDEX_DISC = () => accDisc("ProtectionIndex");
+export function decodeIndex(d: Uint8Array) {
+  if (!same(d.slice(0, 8), accDisc("ProtectionIndex"))) throw new Error("not a ProtectionIndex account");
+  const r = new R(d);
+  return {
+    mint: r.pk(), price: r.u128(),
+    ratesBps: Array.from({ length: 6 }, () => r.u16()),
+    pAnyBps: Array.from({ length: 6 }, () => r.u16()),
+    updatedAt: r.i64(), bump: r.u8(),
+  };
+}
+
+export const STATUS = ["Open", "Expired, no payout", "Paid out"] as const;

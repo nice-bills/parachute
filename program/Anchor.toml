@@ -1,0 +1,13 @@
+[toolchain]
+anchor_version = "0.32.1"
+
+[features]
+resolution = true
+skip-lint = false
+
+[programs.devnet]
+parachute = "4YkSwpGscvPzYvd7ghuKXaEc6tqg7K9y8MKfX5sKtSNP"
+
+[provider]
+cluster = "devnet"
+wallet = "~/.config/solana/id.json"

@@ -1,0 +1,62 @@
+import { NextResponse } from "next/server";
+import bs58 from "bs58";
+import { connection, readConfig } from "@/lib/server/chain";
+import { PROGRAM_ID, POLICY_DISC, INDEX_DISC, decodePolicy, decodeIndex, u128ToPrice, STATUS } from "@/lib/onchain";
+
+export const runtime = "nodejs";
+
+// Everything the vault and policy pages show, read straight from the chain.
+export async function GET() {
+  try {
+    const cfg = await readConfig();
+    const vault = await connection.getTokenAccountBalance(cfg.vault);
+    const [pol, idx] = await Promise.all([
+      connection.getProgramAccounts(PROGRAM_ID, { filters: [{ memcmp: { offset: 0, bytes: bs58.encode(POLICY_DISC()) } }] }),
+      connection.getProgramAccounts(PROGRAM_ID, { filters: [{ memcmp: { offset: 0, bytes: bs58.encode(INDEX_DISC()) } }] }),
+    ]);
+    const policies = pol
+      .map(({ pubkey, account }) => {
+        const p = decodePolicy(account.data);
+        return {
+          address: pubkey.toBase58(),
+          owner: p.owner.toBase58(),
+          mint: p.coveredMint.toBase58(),
+          cover: Number(p.cover) / 1e6,
+          premium: Number(p.premium) / 1e6,
+          maxPayout: Number(p.maxPayout) / 1e6,
+          s0: u128ToPrice(p.s0),
+          floor: u128ToPrice(p.floor),
+          limit: u128ToPrice(p.limit),
+          start: Number(p.start),
+          expiry: Number(p.expiry),
+          status: STATUS[p.status] ?? String(p.status),
+          settlePrice: u128ToPrice(p.settlePrice),
+          payout: Number(p.payout) / 1e6,
+        };
+      })
+      .sort((a, b) => b.start - a.start);
+    const index = idx.map(({ account }) => {
+      const x = decodeIndex(account.data);
+      return { mint: x.mint.toBase58(), price: u128ToPrice(x.price), ratesBps: x.ratesBps, pAnyBps: x.pAnyBps, updatedAt: Number(x.updatedAt) };
+    });
+    const nav = Number(vault.value.amount) / 1e6;
+    return NextResponse.json({
+      program: PROGRAM_ID.toBase58(),
+      vault: cfg.vault.toBase58(),
+      usdcMint: cfg.usdcMint.toBase58(),
+      oracle: cfg.oracle.toBase58(),
+      nav,
+      reserved: Number(cfg.reserved) / 1e6,
+      totalShares: Number(cfg.totalShares) / 1e6,
+      sharePrice: Number(cfg.totalShares) ? nav / (Number(cfg.totalShares) / 1e6) : 1,
+      maxUtilBps: cfg.maxUtilBps,
+      policiesSold: Number(cfg.policiesSold),
+      premiumsEarned: Number(cfg.premiumsEarned) / 1e6,
+      claimsPaid: Number(cfg.claimsPaid) / 1e6,
+      policies,
+      index,
+    });
+  } catch (e) {
+    return NextResponse.json({ error: (e as Error).message }, { status: 400 });
+  }
+}
