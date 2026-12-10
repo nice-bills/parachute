@@ -8,7 +8,6 @@ import {
 import { connection, sendAsOracle, usdcMint } from "@/lib/server/chain";
 import { oracle } from "@/lib/server/oracle";
 
-export const runtime = "nodejs";
 
 // Devnet only: mint 1,000 test USDC to a wallet, and top it up with a little test SOL
 // for fees if it has none. Test USDC has no value; the oracle key is its mint authority.

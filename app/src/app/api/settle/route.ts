@@ -8,7 +8,6 @@ import { coinByMint, rangePrices } from "@/lib/coingecko";
 import { twap, settleWindowMs, Tenor } from "@/lib/pricing";
 import { decodePolicy, ed25519Ix, priceToU128, settleMessage, settlePolicyIx, u128ToPrice } from "@/lib/onchain";
 
-export const runtime = "nodejs";
 installCache();
 
 // Settle an expired policy. The price is the time-weighted average of CoinGecko

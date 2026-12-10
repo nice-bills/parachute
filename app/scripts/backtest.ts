@@ -40,7 +40,7 @@ async function universe(): Promise<MarketRow[]> {
   const rows = await universe();
   const byTier: Record<Tier, MarketRow[]> = { large: [], mid: [], small: [], micro: [] };
   for (const r of rows) byTier[tierFor(r.market_cap)].push(r);
-  const pick = (Object.keys(byTier) as Tier[]).flatMap((t) => byTier[t].slice(0, PER_TIER));
+  const pick = (Object.keys(byTier) as Tier[]).flatMap((t) => byTier[t].slice(0, PER_TIER + 8));
   console.log("universe", rows.length, "picked", pick.length, Object.fromEntries(Object.entries(byTier).map(([k, v]) => [k, v.length])));
 
   const toks: Tok[] = [];
@@ -48,6 +48,12 @@ async function universe(): Promise<MarketRow[]> {
     try {
       const p = await dailyPrices(r.id);
       const prices = p.map((x) => x[1]).filter((x) => x > 0);
+      const lr = prices.slice(1).map((x, j) => Math.log(x / prices[j]));
+      const sd = Math.sqrt(lr.reduce((a, x) => a + x * x, 0) / Math.max(lr.length, 1));
+      // Stablecoins, yield tokens and gold barely move; they are not what Parachute covers.
+      const tier = tierFor(r.market_cap);
+      if (sd < 0.012) { console.log("\n skip (not volatile):", r.id); continue; }
+      if (toks.filter((t) => t.tier === tier).length >= PER_TIER) continue;
       if (prices.length >= 60) toks.push({ id: r.id, symbol: r.symbol, name: r.name, tier: tierFor(r.market_cap), fold: (i % 2) as 0 | 1, prices, t0: p[0][0] });
       process.stdout.write(".");
     } catch (e) { console.error("\n", r.id, (e as Error).message); }
@@ -59,12 +65,17 @@ async function universe(): Promise<MarketRow[]> {
 
   // Peer prior for a token at day t: mean realized payout of the other fold's same-tier tokens,
   // over windows that ended by t. Falls back to all tiers when too few windows.
+  const ORDER: Tier[] = ["large", "mid", "small", "micro"];
+  const near = (a: Tier, b: Tier) => Math.abs(ORDER.indexOf(a) - ORDER.indexOf(b)) <= 1;
   function peer(tok: Tok, t: number, h: Tenor, l: Layer) {
     let sum = 0, any = 0, full = 0, n = 0;
     const span = l.limitDrop - l.floorDrop;
-    for (const sameTier of [true, false]) {
+    const sameCount = toks.filter((o) => o.fold !== tok.fold && o.tier === tok.tier).length;
+    for (const scope of sameCount >= 8 ? ["tier", "near", "all"] : ["near", "all"]) {
       for (const o of toks) {
-        if (o.fold === tok.fold || (sameTier && o.tier !== tok.tier)) continue;
+        if (o.fold === tok.fold) continue;
+        if (scope === "tier" && o.tier !== tok.tier) continue;
+        if (scope === "near" && !near(o.tier, tok.tier)) continue;
         // align by calendar day
         const off = Math.round((tok.t0 - o.t0) / 86_400_000);
         const end = Math.min(t + off, o.prices.length - 1);
@@ -135,6 +146,31 @@ async function universe(): Promise<MarketRow[]> {
     };
   }
 
+  // Fair-price ratio: total paid out over total expected payout, with no loading.
+  // 1.00 means the model priced risk exactly; below 1 it overcharged, above 1 it gave cover away.
+  const fair: Record<string, Record<string, number>> = {};
+  for (const [g, f] of Object.entries(groups)) {
+    const sel = obs.filter(f);
+    const real = sel.reduce((a, o) => a + o.realized, 0);
+    fair[g] = Object.fromEntries((["tb", "fhs", "para"] as const).map((k) => [k, +(real / sel.reduce((a, o) => a + o[k], 0)).toFixed(3)]));
+  }
+
+  // Two vaults side by side. A buyer sees both prices and buys from the cheaper one,
+  // which is what happens on any open market. Each vault keeps what it sold.
+  const duel = (a: "tb" | "fhs", b: "para") => {
+    const res = { [a]: { policies: 0, premiums: 0, claims: 0 }, [b]: { policies: 0, premiums: 0, claims: 0 } } as Record<string, { policies: number; premiums: number; claims: number }>;
+    for (const o of obs) {
+      const ra = rate(o[a]);
+      const rb = o.declined ? Infinity : rate(o[b]);
+      const k = ra < rb ? a : rb < ra ? b : null;
+      if (!k) continue;
+      const r = res[k];
+      r.policies++; r.premiums += Math.min(ra, rb); r.claims += o.realized;
+    }
+    return Object.fromEntries(Object.entries(res).map(([k, v]) => [k, { ...v, premiums: +v.premiums.toFixed(2), claims: +v.claims.toFixed(2), pnl: +(v.premiums - v.claims).toFixed(2), lossRatio: +(v.claims / v.premiums).toFixed(3) }]));
+  };
+  const duels = { textbookVsParachute: duel("tb", "para"), fhsVsParachute: duel("fhs", "para") };
+
   // Calibration: predicted chance of any payout vs how often it happened, by decile.
   const calib = (key: "paraPAny") => {
     const s = [...obs].sort((a, b) => a[key] - b[key]);
@@ -165,10 +201,30 @@ async function universe(): Promise<MarketRow[]> {
     tokens: toks.map((t) => ({ id: t.id, symbol: t.symbol, tier: t.tier, days: t.prices.length })),
     observations: obs.length,
     books,
+    fairPriceRatio: fair,
+    duels,
+    unit: "each policy is $1 of cover; premiums and claims are in dollars",
     calibrationPAny: calib("paraPAny"),
     calibrationPayout: { textbook: calibE("tb"), fhs: calibE("fhs"), parachute: calibE("para") },
   };
+  // Priors for the live engine: every token, every non-overlapping window of the year.
+  const priors: Record<string, unknown> = {};
+  for (const tier of ORDER) {
+    const own = toks.filter((o) => o.tier === tier);
+    const pool = own.length >= 8 ? own : toks.filter((o) => near(o.tier, tier));
+    const st = { expPayout: {} as Record<string, number>, pAny: {} as Record<string, number>, pFull: {} as Record<string, number>, tokens: pool.length, windows: 0 };
+    for (const tenor of [1, 7] as Tenor[]) for (const l of LAYERS) {
+      let sum = 0, any = 0, full = 0, n = 0;
+      for (const o of pool) for (let s0 = 0; s0 + tenor < o.prices.length; s0 += tenor) {
+        const f = realizedAt(o, s0, tenor, l); sum += f; if (f > 0) any++; if (f >= l.limitDrop - l.floorDrop - 1e-9) full++; n++;
+      }
+      const k = layerKey(tenor, l);
+      st.expPayout[k] = sum / n; st.pAny[k] = any / n; st.pFull[k] = full / n; st.windows = Math.max(st.windows, n);
+    }
+    priors[tier] = st;
+  }
+  fs.writeFileSync(path.resolve(__dirname, "../public/priors.json"), JSON.stringify({ builtAt: new Date().toISOString(), source: "CoinGecko daily closes, " + toks.length + " Solana tokens", k: { "1": K[1], "7": K[7] }, tiers: priors }, null, 1));
   fs.mkdirSync(path.dirname(OUT), { recursive: true });
   fs.writeFileSync(OUT, JSON.stringify(result, null, 1));
-  console.log(JSON.stringify(result.books, null, 1));
+  console.log(JSON.stringify({ fair, duels }, null, 1));
 })();

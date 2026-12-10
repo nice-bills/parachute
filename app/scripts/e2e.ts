@@ -66,7 +66,14 @@ async function expect(name: string, f: () => Promise<unknown>, shouldFail: strin
   await expect("quote signed by someone else", () => buy(mk(), buyer, buyerUsdc, forger), "WrongOracle");
   const cheap = mk();
   await expect("edit the premium after signing", () => buy({ ...cheap, premium: 1n }, buyer, buyerUsdc, oracle, quoteMessage(cheap)), "BadSignature");
-  await expect("use someone else's quote", () => buy(mk(), thief, thiefUsdc), "WrongBuyer");
+  await expect("use someone else's quote", () => {
+    const q2 = mk();
+    const m = quoteMessage(q2);
+    const ix = buyPolicyIx(q2, thiefUsdc);
+    ix.keys[0] = { pubkey: thief.publicKey, isSigner: true, isWritable: true };
+    const tx = new Transaction().add(ed25519Ix(oracle.publicKey, m, nacl.sign.detached(m, oracle.secretKey)), ix);
+    return sendAndConfirmTransaction(c, tx, [thief]);
+  }, "WrongBuyer");
   await expect("stale quote", () => buy(mk({ validUntil: now - 5n })), "QuoteExpired");
   await expect("cover bigger than the vault allows", () => buy(mk({ cover: 10n ** 12n })), "VaultFull");
   await expect("buy without the signature instruction", () => sendAndConfirmTransaction(c, new Transaction().add(buyPolicyIx(mk(), buyerUsdc)), [buyer]), "MissingSignature");

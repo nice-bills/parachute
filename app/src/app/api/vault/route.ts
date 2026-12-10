@@ -1,12 +1,12 @@
-import { NextResponse } from "next/server";
+import { NextResponse, connection as dynamicRequest } from "next/server";
 import bs58 from "bs58";
 import { connection, readConfig } from "@/lib/server/chain";
 import { PROGRAM_ID, POLICY_DISC, INDEX_DISC, decodePolicy, decodeIndex, u128ToPrice, STATUS } from "@/lib/onchain";
 
-export const runtime = "nodejs";
 
 // Everything the vault and policy pages show, read straight from the chain.
 export async function GET() {
+  await dynamicRequest();
   try {
     const cfg = await readConfig();
     const vault = await connection.getTokenAccountBalance(cfg.vault);

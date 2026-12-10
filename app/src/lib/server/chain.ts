@@ -1,4 +1,5 @@
-import { Connection, PublicKey, Transaction, TransactionInstruction, sendAndConfirmTransaction } from "@solana/web3.js";
+import { Connection, PublicKey, TransactionInstruction } from "@solana/web3.js";
+import { sendIxs } from "../send";
 import { RPC_URL, configPda, decodeConfig } from "../onchain";
 import { oracle } from "./oracle";
 
@@ -17,6 +18,5 @@ export async function usdcMint(): Promise<PublicKey> {
 
 /** Send instructions paid and signed by the oracle key. */
 export async function sendAsOracle(ixs: TransactionInstruction[]) {
-  const tx = new Transaction().add(...ixs);
-  return sendAndConfirmTransaction(connection, tx, [oracle()], { commitment: "confirmed" });
+  return sendIxs(connection, ixs, [oracle()]);
 }

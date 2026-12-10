@@ -1,0 +1,11 @@
+{
+  "cluster": "devnet",
+  "rpc": "https://api.devnet.solana.com",
+  "program": "4YkSwpGscvPzYvd7ghuKXaEc6tqg7K9y8MKfX5sKtSNP",
+  "usdcMint": "izygPxKQoRD3HCoJew5pxfxheBMkdW656815NCHiFaD",
+  "config": "2xHevJJz9YTpfSTcUoCYKk2ymgtvBKftsSqcRPdBaxja",
+  "vault": "Fa2s4RaryxKXNhkX73VankTtk97ipciugrqXM7jkmHAv",
+  "oracle": "J44WJiAy8dmR2NJ3gHubsiJQ3Jx4Hw4HG4fV5ysaMzTD",
+  "admin": "HCQBmpzMMG6w3NYzaLPBDqF5mr1ssMWwXAhNBbNH7UvR",
+  "seeded": true
+}

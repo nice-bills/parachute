@@ -4,7 +4,6 @@ import { quotesFor } from "@/lib/server/market";
 import { oracle, sign } from "@/lib/server/oracle";
 import { priceToU128, quoteMessage, Quote, USDC_DECIMALS } from "@/lib/onchain";
 
-export const runtime = "nodejs";
 
 // Price a policy on the server from fresh CoinGecko data and sign it. The client
 // chooses only the token, tenor, layer and cover; every number in the quote is ours.

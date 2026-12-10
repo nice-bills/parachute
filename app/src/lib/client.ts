@@ -1,0 +1,69 @@
+"use client";
+// Browser-side helpers: build Parachute transactions for the connected wallet.
+import { Connection, PublicKey, Transaction, TransactionInstruction, ComputeBudgetProgram } from "@solana/web3.js";
+import { getAssociatedTokenAddressSync, createAssociatedTokenAccountIdempotentInstruction } from "@solana/spl-token";
+import { buyPolicyIx, depositIx, withdrawIx, ed25519Ix, Quote } from "./onchain";
+
+export type SendFn = (tx: Transaction, c: Connection) => Promise<string>;
+
+export async function confirm(c: Connection, sig: string, timeoutMs = 60_000) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < timeoutMs) {
+    const st = (await c.getSignatureStatuses([sig])).value[0];
+    if (st?.err) throw new Error(`Transaction failed: ${JSON.stringify(st.err)}`);
+    if (st?.confirmationStatus === "confirmed" || st?.confirmationStatus === "finalized") return sig;
+    await new Promise((r) => setTimeout(r, 1200));
+  }
+  throw new Error("Timed out waiting for confirmation");
+}
+
+export async function sendWith(c: Connection, payer: PublicKey, send: SendFn, ixs: TransactionInstruction[]) {
+  const { blockhash, lastValidBlockHeight } = await c.getLatestBlockhash("confirmed");
+  const tx = new Transaction({ feePayer: payer, blockhash, lastValidBlockHeight }).add(
+    ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 2000 }),
+    ...ixs,
+  );
+  const sig = await send(tx, c);
+  return confirm(c, sig);
+}
+
+export type SignedQuote = {
+  quote: Record<string, string>;
+  message: string;
+  signature: string;
+  oracle: string;
+};
+
+export function parseQuote(s: SignedQuote): Quote {
+  const q = s.quote;
+  return {
+    policyId: BigInt(q.policyId), buyer: new PublicKey(q.buyer), coveredMint: new PublicKey(q.coveredMint),
+    cover: BigInt(q.cover), premium: BigInt(q.premium), s0: BigInt(q.s0), floor: BigInt(q.floor), limit: BigInt(q.limit),
+    start: BigInt(q.start), expiry: BigInt(q.expiry), validUntil: BigInt(q.validUntil),
+  };
+}
+
+const b64 = (s: string) => Uint8Array.from(atob(s), (ch) => ch.charCodeAt(0));
+
+export function buyIxs(s: SignedQuote, usdcMint: PublicKey): TransactionInstruction[] {
+  const q = parseQuote(s);
+  const ata = getAssociatedTokenAddressSync(usdcMint, q.buyer);
+  return [ed25519Ix(new PublicKey(s.oracle), b64(s.message), b64(s.signature)), buyPolicyIx(q, ata)];
+}
+
+export function depositIxs(owner: PublicKey, usdcMint: PublicKey, amount: bigint) {
+  return [depositIx(owner, getAssociatedTokenAddressSync(usdcMint, owner), amount)];
+}
+
+export function withdrawIxs(owner: PublicKey, usdcMint: PublicKey, shares: bigint) {
+  const ata = getAssociatedTokenAddressSync(usdcMint, owner);
+  return [createAssociatedTokenAccountIdempotentInstruction(owner, ata, owner, usdcMint), withdrawIx(owner, ata, shares)];
+}
+
+export const fmtUsd = (n: number, d = 2) =>
+  n.toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: d, maximumFractionDigits: d });
+export const fmtPrice = (n: number) =>
+  n >= 1 ? fmtUsd(n) : n === 0 ? "$0" : "$" + n.toPrecision(4).replace(/(\.\d*?[1-9])0+$/, "$1");
+export const pct = (x: number, d = 1) => `${(x * 100).toFixed(d)}%`;
+export const short = (s: string) => `${s.slice(0, 4)}…${s.slice(-4)}`;
+export const explorer = (kind: "tx" | "address", v: string) => `https://explorer.solana.com/${kind}/${v}?cluster=devnet`;
