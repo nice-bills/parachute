@@ -23,6 +23,7 @@ export default function Policies() {
   const [msg, setMsg] = useState<string | null>(null);
   const [names, setNames] = useState<Record<string, string>>({});
   const [now, setNow] = useState(0);
+  const [full, setFull] = useState(false);
 
   const load = useCallback(async () => {
     const v = await fetch("/api/vault").then((r) => r.json());
@@ -54,67 +55,74 @@ export default function Policies() {
   }
 
   const list = mine && publicKey ? all.filter((p) => p.owner === publicKey.toBase58()) : all;
+  const status = (p: P) =>
+    p.status === "Open" && now > 0 && p.expiry * 1000 <= now ? (
+      <button
+        onClick={() => settle(p)}
+        disabled={busy === p.address}
+        className="rounded-lg bg-orange-500 px-3 py-1.5 text-xs text-white disabled:opacity-50"
+      >
+        {busy === p.address ? "Settling…" : "Settle now"}
+      </button>
+    ) : p.status === "Paid out" ? (
+      <span className="text-emerald-300">Paid {fmtUsd(p.payout)}</span>
+    ) : p.status === "Open" ? (
+      <span className="text-slate-400">{left(p.expiry, now)}</span>
+    ) : (
+      <span className="text-slate-500">Ended, no payout</span>
+    );
   return (
-    <div className="space-y-6">
-      <div className="flex items-end justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold text-white">Policies</h1>
-          <p className="text-sm text-slate-400">Every policy the vault has sold, read from Solana devnet.</p>
+    <div className="space-y-8">
+      <div className="flex items-end justify-between gap-4">
+        <div className="space-y-2">
+          <h1 className="text-3xl font-semibold tracking-tight text-white">Policies</h1>
+          <p className="text-slate-400">Every policy sold, read live from Solana.</p>
         </div>
-        <label className="flex items-center gap-2 text-sm text-slate-400">
-          <input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} disabled={!publicKey} /> Only mine
-        </label>
+        <div className="flex items-center gap-4 text-sm text-slate-400">
+          {publicKey && (
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} /> Only mine
+            </label>
+          )}
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={full} onChange={(e) => setFull(e.target.checked)} /> Show details
+          </label>
+        </div>
       </div>
       {msg && <div className="rounded-lg bg-white/5 px-4 py-3 text-sm">{msg}</div>}
       <div className="card overflow-x-auto p-0">
         <table className="w-full text-sm num">
           <thead className="text-xs text-slate-500 text-left">
             <tr className="border-b border-white/10">
-              <th className="p-3 font-normal">Token</th>
-              <th className="p-3 font-normal text-right">Cover</th>
-              <th className="p-3 font-normal text-right">Paid</th>
-              <th className="p-3 font-normal text-right">Bought at</th>
-              <th className="p-3 font-normal text-right">Floor</th>
-              <th className="p-3 font-normal text-right">Ends</th>
-              <th className="p-3 font-normal">Status</th>
+              <th className="p-4 font-normal">Token</th>
+              <th className="p-4 font-normal text-right">Protected</th>
+              {full && <th className="p-4 font-normal text-right">Paid</th>}
+              {full && <th className="p-4 font-normal text-right">Bought at</th>}
+              {full && <th className="p-4 font-normal text-right">Floor</th>}
+              {full && <th className="p-4 font-normal text-right">Ends</th>}
+              <th className="p-4 font-normal text-right">Status</th>
             </tr>
           </thead>
           <tbody>
             {list.map((p) => (
               <tr key={p.address} className="border-t border-white/5">
-                <td className="p-3">
-                  <a className="hover:underline" href={explorer("address", p.address)} target="_blank" rel="noreferrer">
+                <td className="p-4">
+                  <a className="text-white hover:underline" href={explorer("address", p.address)} target="_blank" rel="noreferrer">
                     {names[p.mint] ?? short(p.mint)}
                   </a>
-                  <div className="text-[11px] text-slate-500">{Math.round((p.expiry - p.start) / 86400)}-day</div>
+                  <span className="ml-2 text-xs text-slate-500">{Math.round((p.expiry - p.start) / 86400)}-day</span>
                 </td>
-                <td className="p-3 text-right">{fmtUsd(p.cover, 0)}</td>
-                <td className="p-3 text-right">{fmtUsd(p.premium)}</td>
-                <td className="p-3 text-right">{fmtPrice(p.s0)}</td>
-                <td className="p-3 text-right">{fmtPrice(p.floor)}</td>
-                <td className="p-3 text-right">{p.status === "Open" ? left(p.expiry, now) : new Date(p.expiry * 1000).toLocaleDateString()}</td>
-                <td className="p-3">
-                  {p.status === "Open" && now > 0 && p.expiry * 1000 <= now ? (
-                    <button
-                      onClick={() => settle(p)}
-                      disabled={busy === p.address}
-                      className="rounded-md bg-orange-500 px-3 py-1 text-xs text-white disabled:opacity-50"
-                    >
-                      {busy === p.address ? "Settling…" : "Settle now"}
-                    </button>
-                  ) : p.status === "Paid out" ? (
-                    <span className="text-emerald-300">Paid {fmtUsd(p.payout)} at {fmtPrice(p.settlePrice)}</span>
-                  ) : p.status === "Open" ? (
-                    <span className="text-slate-400">Covered</span>
-                  ) : (
-                    <span className="text-slate-500">Ended above floor ({fmtPrice(p.settlePrice)})</span>
-                  )}
-                </td>
+                <td className="p-4 text-right">{fmtUsd(p.cover, 0)}</td>
+                {full && <td className="p-4 text-right">{fmtUsd(p.premium)}</td>}
+                {full && <td className="p-4 text-right">{fmtPrice(p.s0)}</td>}
+                {full && <td className="p-4 text-right">{fmtPrice(p.floor)}</td>}
+                {full && <td className="p-4 text-right">{new Date(p.expiry * 1000).toLocaleString()}</td>}
+                <td className="p-4 text-right">{status(p)}</td>
               </tr>
             ))}
             {!list.length && (
               <tr>
-                <td colSpan={7} className="p-6 text-center text-slate-500">
+                <td colSpan={full ? 7 : 3} className="p-8 text-center text-slate-500">
                   No policies yet.
                 </td>
               </tr>
@@ -123,8 +131,8 @@ export default function Policies() {
         </table>
       </div>
       <p className="text-xs text-slate-500">
-        Anyone can settle an expired policy. The server signs the time-weighted average CoinGecko price over the last hours
-        before expiry, and the program checks that signature before it pays the owner.
+        Anyone can settle a policy once it ends. It settles on the average CoinGecko price over its last hours, and the program
+        checks the signed price before it pays.
       </p>
     </div>
   );
