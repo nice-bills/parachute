@@ -1,12 +1,15 @@
 "use client";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { PublicKey } from "@solana/web3.js";
-import { LineChart, Line, XAxis, YAxis, Tooltip, ReferenceLine, ResponsiveContainer, ReferenceArea } from "recharts";
 import Attribution from "@/components/Attribution";
 import More from "@/components/More";
+import FloorChart from "@/components/FloorChart";
 import { buyIxs, sendWith, fmtPrice, fmtUsd, pct, explorer, SignedQuote } from "@/lib/client";
 import { policyPda } from "@/lib/onchain";
+import { replay } from "@/lib/replay";
+import { walletHoldings, fmtAmount } from "@/lib/holdings";
 
 type Q = {
   ok: boolean; reason?: string; rate: number; expPayout: number; pAny: number; pFull: number; z: number;
@@ -17,19 +20,34 @@ type Q = {
 };
 type Data = {
   coin: { id: string; symbol: string; name: string; image: string; mint: string | null; price: number; marketCap: number; volume24h: number; change24h: number | null };
-  tier: string; days: number; history: [number, number][]; quotes: Q[]; plan: string; at: string; error?: string;
+  tier: string; days: number; history: [number, number][]; quotes: Q[]; plan: string; at: string; group: string | null; error?: string;
 };
 
-const CHIPS: [string, string][] = [["bonk", "BONK"], ["dogwifcoin", "WIF"], ["popcat", "POPCAT"], ["fartcoin", "FARTCOIN"], ["solana", "SOL"]];
+const PICKS: [string, string][] = [["bonk", "BONK"], ["dogwifcoin", "WIF"], ["solana", "SOL"], ["nvidia-xstock", "NVDAx"], ["tether-gold-tokens", "Gold"]];
+const FLOORS = [0.1, 0.2, 0.3];
+
+/** A blank in the sentence: looks like a word you can change. */
+function Blank(props: React.ButtonHTMLAttributes<HTMLButtonElement>) {
+  return (
+    <button
+      {...props}
+      className="mx-0.5 inline rounded-md border-b-2 border-dashed border-orange-400/70 px-1 text-orange-300 transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-orange-500/10 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-orange-400"
+    />
+  );
+}
 
 export default function Home() {
-  const [query, setQuery] = useState("bonk");
   const [data, setData] = useState<Data | null>(null);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [tenor, setTenor] = useState<1 | 7>(7);
-  const [layer, setLayer] = useState(1);
+  const [layer, setLayer] = useState(0);
   const [cover, setCover] = useState(1000);
+  const [coverText, setCoverText] = useState("1,000");
+  const [picker, setPicker] = useState(false);
+  const [query, setQuery] = useState("");
+  const [fromWallet, setFromWallet] = useState<string | null>(null);
+  const touched = useRef(false);
   const [usdcMint, setUsdcMint] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [done, setDone] = useState<{ sig: string; policy: string } | null>(null);
@@ -44,6 +62,7 @@ export default function Home() {
       const r = (await fetch(`/api/token?q=${encodeURIComponent(q)}`).then((r) => r.json())) as Data;
       if (r.error) throw new Error(r.error);
       setData(r);
+      if (r.group === "stock" || r.group === "rwa") setTenor(7);
     } catch (e) {
       setErr((e as Error).message);
     } finally {
@@ -51,19 +70,62 @@ export default function Home() {
     }
   }, []);
 
+  const setAmount = useCallback((n: number) => {
+    setCover(n);
+    setCoverText(n.toLocaleString("en-US"));
+  }, []);
+
   useEffect(() => {
-    load("bonk");
+    // Explore and shared links open the page with the sentence filled in: /?token=bonk&days=7&floor=10&cover=1000
+    const p = new URLSearchParams(window.location.search);
+    const days = p.get("days");
+    if (days === "1" || days === "7") setTenor(Number(days) as 1 | 7);
+    const f = FLOORS.indexOf(Number(p.get("floor")) / 100);
+    if (f >= 0) setLayer(f);
+    const c = Number(p.get("cover"));
+    if (c >= 1 && c <= 100_000) setAmount(c);
+    if (p.get("token")) touched.current = true;
+    load(p.get("token") || "bonk");
     fetch("/api/vault")
       .then((r) => r.json())
       .then((v) => v.usdcMint && setUsdcMint(v.usdcMint))
       .catch(() => undefined);
-  }, [load]);
+  }, [load, setAmount]);
+
+  // Wallet start: once a wallet connects, fill the sentence with its biggest token we can cover.
+  useEffect(() => {
+    if (!publicKey || touched.current) return;
+    let live = true;
+    walletHoldings(publicKey)
+      .then((h) => {
+        if (!live || !h.length || touched.current) return;
+        const top = h[0];
+        setAmount(Math.min(100_000, Math.max(10, Math.round(top.usd / 10) * 10)));
+        setFromWallet(`Filled in from your wallet: ${fmtAmount(top.amount)} ${top.symbol}, about ${fmtUsd(top.usd, 0)}.`);
+        load(top.id);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [publicKey, load, setAmount]);
 
   const rows = useMemo(() => data?.quotes.filter((q) => q.tenor === tenor) ?? [], [data, tenor]);
   const sel = rows.find((q) => q.layer === layer);
-  const chart = useMemo(() => data?.history.map(([t, p]) => ({ t, p })) ?? [], [data]);
+  const sym = data?.coin.symbol.toUpperCase() ?? "";
   const floorPx = data && sel ? data.coin.price * (1 - sel.floorDrop) : 0;
-  const limitPx = data && sel ? data.coin.price * (1 - sel.limitDrop) : 0;
+  const ends = new Date((data ? Date.parse(data.at) : 0) + tenor * 86_400_000).toLocaleDateString("en", { month: "short", day: "numeric" });
+  const past = useMemo(
+    () => (data && sel ? replay(data.history, tenor, { floorDrop: sel.floorDrop, limitDrop: sel.limitDrop }) : null),
+    [data, sel, tenor],
+  );
+  const handleLabel = sel ? `−${Math.round(sel.floorDrop * 100)}% · ${sel.ok ? fmtUsd(cover * sel.rate) : "no cover"}` : "";
+  const weekdayOnly = data?.group === "stock" || data?.group === "rwa";
+
+  function edit() {
+    touched.current = true;
+    setFromWallet(null);
+  }
 
   async function buy() {
     if (!publicKey || !data || !sel || !usdcMint) return;
@@ -87,164 +149,192 @@ export default function Home() {
   }
 
   return (
-    <div className="space-y-10">
-      <section className="max-w-2xl space-y-3">
-        <h1 className="text-4xl md:text-5xl font-semibold tracking-tight text-white leading-tight">Protect a Solana token from a crash.</h1>
-        <p className="text-lg text-slate-400">Pick a token and a floor. If the price ends below it, you get paid in USDC.</p>
-      </section>
-
-      <section className="space-y-3">
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            load(query);
-          }}
-          className="flex max-w-xl gap-2"
-        >
+    <div className="space-y-8 pb-28 lg:pb-0">
+      <section className="space-y-4">
+        {fromWallet && <p className="text-sm text-emerald-300">{fromWallet}</p>}
+        <h1 className="max-w-4xl text-3xl font-semibold leading-snug tracking-tight text-white md:text-5xl md:leading-tight">
+          Protect $
           <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search a token by name or mint address"
-            className="flex-1 rounded-xl border border-white/15 bg-[#111833] px-4 py-3 text-base outline-none focus:border-orange-400"
-          />
-          <button className="rounded-xl bg-white/10 px-5 text-sm hover:bg-white/15">Search</button>
-        </form>
-        <div className="flex flex-wrap gap-2">
-          {CHIPS.map(([id, label]) => (
-            <button
-              key={id}
-              onClick={() => {
-                setQuery(id);
-                load(id);
+            aria-label="Amount to protect in US dollars"
+            inputMode="numeric"
+            value={coverText}
+            onChange={(e) => {
+              edit();
+              const t = e.target.value.replace(/[^0-9]/g, "").slice(0, 6);
+              const n = Number(t);
+              setCoverText(t ? n.toLocaleString("en-US") : "");
+              if (n >= 1) setCover(n);
+            }}
+            style={{ width: `${Math.max(coverText.length, 2) + 0.6}ch` }}
+            className="mx-0.5 inline rounded-md border-b-2 border-dashed border-orange-400/70 bg-transparent px-1 text-orange-300 outline-none num focus:bg-orange-500/10"
+          />{" "}
+          of{" "}
+          <Blank
+            aria-label="Change token"
+            onClick={() => {
+              setPicker((v) => !v);
+              setQuery("");
+            }}
+          >
+            {loading ? "…" : sym || "a token"}
+          </Blank>{" "}
+          for{" "}
+          <Blank
+            aria-label="Change length"
+            onClick={() => {
+              edit();
+              setTenor(tenor === 7 ? 1 : 7);
+            }}
+          >
+            {tenor === 7 ? "7 days" : "1 day"}
+          </Blank>
+          . If it falls more than{" "}
+          <Blank
+            aria-label="Change floor"
+            onClick={() => {
+              edit();
+              setLayer((layer + 1) % 3);
+            }}
+          >
+            {Math.round(FLOORS[layer] * 100)}%
+          </Blank>
+          , I get paid.
+        </h1>
+        {picker && (
+          <div className="card max-w-xl space-y-3">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!query.trim()) return;
+                edit();
+                setPicker(false);
+                load(query);
               }}
-              className="rounded-full border border-white/10 px-3 py-1 text-xs text-slate-400 hover:text-white"
+              className="flex gap-2"
             >
-              {label}
-            </button>
-          ))}
-        </div>
+              <input
+                autoFocus
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Name, symbol or mint address"
+                className="flex-1 rounded-xl border border-white/15 bg-[#0b1020] px-4 py-3 text-base outline-none focus:border-orange-400"
+              />
+              <button className="rounded-xl bg-orange-500 px-5 text-sm font-medium text-white hover:bg-orange-400">Use</button>
+            </form>
+            <div className="flex flex-wrap gap-2">
+              {PICKS.map(([id, label]) => (
+                <button
+                  key={id}
+                  onClick={() => {
+                    edit();
+                    setPicker(false);
+                    load(id);
+                  }}
+                  className="min-h-11 rounded-full border border-white/10 px-4 text-sm text-slate-300 hover:border-white/30 hover:text-white"
+                >
+                  {label}
+                </button>
+              ))}
+              <Link href="/explore" className="flex min-h-11 items-center px-2 text-sm text-orange-300 hover:text-orange-200">
+                See every token →
+              </Link>
+            </div>
+          </div>
+        )}
+        {!picker && <p className="text-sm text-slate-500">Tap an orange word to change it.</p>}
       </section>
 
       {err && <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-200">{err}</div>}
-      {loading && <div className="text-sm text-slate-400">Reading a year of prices from CoinGecko…</div>}
+      {loading && !data && <div className="text-sm text-slate-400">Reading a year of prices from CoinGecko…</div>}
 
-      {data && (
+      {data && sel && (
         <>
-          <div className="grid gap-6 lg:grid-cols-[1.5fr_1fr]">
+          <div className={`grid gap-6 lg:grid-cols-[1.6fr_1fr] transition-opacity ${loading ? "opacity-50" : ""}`}>
             <div className="card space-y-4">
-              <div className="flex items-center gap-3">
-                {data.coin.image && <img src={data.coin.image} alt="" className="h-10 w-10 rounded-full" />}
-                <div className="text-xl font-semibold text-white">{data.coin.name}</div>
-                <div className="ml-auto text-2xl num text-white">{fmtPrice(data.coin.price)}</div>
-              </div>
-              <div className="h-64">
-                <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={chart} margin={{ left: 0, right: 8, top: 8, bottom: 0 }}>
-                    <XAxis
-                      dataKey="t"
-                      tickFormatter={(t) => new Date(t).toLocaleDateString("en", { month: "short" })}
-                      stroke="#475569"
-                      fontSize={11}
-                      minTickGap={60}
-                      tickLine={false}
-                      axisLine={false}
-                    />
-                    <YAxis hide domain={["auto", "auto"]} />
-                    <Tooltip
-                      contentStyle={{ background: "#111833", border: "1px solid rgba(255,255,255,.1)", fontSize: 12 }}
-                      labelFormatter={(t) => new Date(Number(t)).toLocaleDateString()}
-                      formatter={(v) => [fmtPrice(Number(v)), "price"]}
-                    />
-                    {sel && <ReferenceArea y1={limitPx} y2={floorPx} fill="#f97316" fillOpacity={0.08} />}
-                    {sel && (
-                      <ReferenceLine
-                        y={floorPx}
-                        stroke="#f97316"
-                        strokeDasharray="4 4"
-                        label={{ value: `your floor ${fmtPrice(floorPx)}`, fill: "#fdba74", fontSize: 12, position: "insideTopLeft" }}
-                      />
-                    )}
-                    <Line dataKey="p" dot={false} stroke="#e2e8f0" strokeWidth={1.5} isAnimationActive={false} />
-                  </LineChart>
-                </ResponsiveContainer>
-              </div>
+              <FloorChart
+                history={data.history}
+                price={data.coin.price}
+                tenor={tenor}
+                floors={rows.map((q) => q.floorDrop)}
+                layer={layer}
+                onLayer={(i) => {
+                  edit();
+                  setLayer(i);
+                }}
+                label={handleLabel}
+                windows={past?.windows ?? []}
+                symbol={sym}
+              />
+              {past && past.total > 0 && (
+                <p className="text-sm text-slate-300">
+                  <span className="mr-2 inline-block h-2.5 w-2.5 rounded-sm bg-orange-500/50 align-middle" aria-hidden="true" />
+                  This cover would have paid in <span className="font-medium text-white num">{past.paid}</span> of the last{" "}
+                  {past.total} {past.unit}s
+                  {past.best && (
+                    <>
+                      , most of all {fmtUsd(past.best.pay * cover, 0)} in the {past.unit} of{" "}
+                      {new Date(past.best.start).toLocaleDateString("en", { month: "short", day: "numeric" })}
+                    </>
+                  )}
+                  .
+                </p>
+              )}
               <Attribution what="Prices" />
             </div>
 
-            {sel && (
-              <div className="card space-y-5">
-                <div className="flex rounded-lg bg-white/5 p-1 text-sm">
-                  {([1, 7] as const).map((t) => (
-                    <button
-                      key={t}
-                      onClick={() => setTenor(t)}
-                      className={`flex-1 rounded-md py-1.5 ${tenor === t ? "bg-orange-500 text-white" : "text-slate-400"}`}
-                    >
-                      {t === 1 ? "1 day" : "7 days"}
-                    </button>
-                  ))}
-                </div>
-                <div>
-                  <div className="mb-2 text-xs text-slate-400">Pays if the price falls more than</div>
-                  <div className="grid grid-cols-3 gap-2">
-                    {rows.map((q) => (
-                      <button
-                        key={q.layer}
-                        onClick={() => setLayer(q.layer)}
-                        className={`rounded-xl border py-3 text-lg num ${
-                          q.layer === layer ? "border-orange-400 bg-orange-500/10 text-white" : "border-white/10 text-slate-300 hover:border-white/30"
-                        }`}
-                      >
-                        {Math.round(q.floorDrop * 100)}%
-                      </button>
-                    ))}
+            <div className="fixed inset-x-0 bottom-0 z-10 border-t border-white/10 bg-[#111833]/95 px-5 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-4 backdrop-blur lg:static lg:rounded-2xl lg:border lg:p-6">
+              {!sel.ok ? (
+                <div className="text-sm text-amber-200">{sel.reason}</div>
+              ) : (
+                <div className="flex items-center gap-4 lg:block lg:space-y-5">
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs text-slate-400">You pay, once</div>
+                    <div className="text-2xl font-semibold text-white num lg:text-5xl">{fmtUsd(cover * sel.rate)}</div>
+                    <p className="mt-1 hidden text-sm text-slate-300 lg:block">
+                      Get up to {fmtUsd(cover * (sel.limitDrop - sel.floorDrop), 0)} back if {sym} ends below {fmtPrice(floorPx)} on {ends}.
+                    </p>
+                    <p className="truncate text-xs text-slate-400 lg:hidden">
+                      Up to {fmtUsd(cover * (sel.limitDrop - sel.floorDrop), 0)} back on {ends}
+                    </p>
                   </div>
-                </div>
-                {!sel.ok ? (
-                  <div className="rounded-lg bg-red-500/10 px-3 py-3 text-sm text-red-200">{sel.reason}</div>
-                ) : (
-                  <>
-                    <label className="block text-xs text-slate-400">
-                      How much {data.coin.symbol.toUpperCase()} to protect (USD)
-                      <input
-                        type="number"
-                        min={1}
-                        value={cover}
-                        onChange={(e) => setCover(Number(e.target.value))}
-                        className="mt-1 w-full rounded-lg border border-white/15 bg-[#0b1020] px-3 py-2.5 text-lg text-white num outline-none focus:border-orange-400"
-                      />
-                    </label>
-                    <div>
-                      <div className="text-xs text-slate-400">You pay</div>
-                      <div className="text-4xl font-semibold text-white num">{fmtUsd(cover * sel.rate)}</div>
-                      <p className="mt-1 text-sm text-slate-400">
-                        Get up to {fmtUsd(cover * (sel.limitDrop - sel.floorDrop))} if it ends below {fmtPrice(floorPx)}.
-                      </p>
+                  {sel.maxCoverUsd !== null && cover > sel.maxCoverUsd && (
+                    <div className="hidden text-xs text-amber-300 lg:block">The most you can protect on this token is {fmtUsd(sel.maxCoverUsd, 0)}.</div>
+                  )}
+                  <button
+                    onClick={buy}
+                    disabled={!publicKey || !!busy || !usdcMint}
+                    className="min-h-12 shrink-0 rounded-xl bg-orange-500 px-5 font-medium text-white transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-orange-400 active:scale-[0.97] disabled:opacity-40 lg:w-full"
+                  >
+                    {publicKey ? "Buy protection" : "Connect to buy"}
+                  </button>
+                  {busy && <div className="hidden text-xs text-slate-400 lg:block">{busy}</div>}
+                  {done && (
+                    <div className="hidden rounded-lg bg-emerald-500/10 px-3 py-2 text-sm text-emerald-200 lg:block">
+                      You&apos;re covered.{" "}
+                      <a className="underline" href={explorer("address", done.policy)} target="_blank" rel="noreferrer">
+                        See your policy on Solana
+                      </a>
                     </div>
-                    {sel.maxCoverUsd !== null && cover > sel.maxCoverUsd && (
-                      <div className="text-xs text-amber-300">The most you can protect on this token is {fmtUsd(sel.maxCoverUsd, 0)}.</div>
-                    )}
-                    <button
-                      onClick={buy}
-                      disabled={!publicKey || !!busy || !usdcMint}
-                      className="w-full rounded-xl bg-orange-500 py-3 font-medium text-white hover:bg-orange-400 disabled:opacity-40"
-                    >
-                      {publicKey ? "Buy protection" : "Connect a wallet to buy"}
-                    </button>
-                    {busy && <div className="text-xs text-slate-400">{busy}</div>}
-                    {done && (
-                      <div className="rounded-lg bg-emerald-500/10 px-3 py-2 text-sm text-emerald-200">
-                        You&apos;re covered.{" "}
-                        <a className="underline" href={explorer("address", done.policy)} target="_blank" rel="noreferrer">
-                          See your policy on Solana
-                        </a>
-                      </div>
-                    )}
-                  </>
-                )}
-              </div>
-            )}
+                  )}
+                </div>
+              )}
+            </div>
           </div>
+          {(busy || done) && (
+            <div className="text-sm lg:hidden">
+              {busy && <span className="text-slate-400">{busy}</span>}
+              {done && (
+                <a className="text-emerald-300 underline" href={explorer("address", done.policy)} target="_blank" rel="noreferrer">
+                  You&apos;re covered. See your policy on Solana
+                </a>
+              )}
+            </div>
+          )}
+          {weekdayOnly && (
+            <p className="text-xs text-slate-500">
+              {data.coin.name} tracks an asset that trades on weekdays, so it gets 7-day cover only, bought on a weekday, and is priced on its own history.
+            </p>
+          )}
 
           {sel && (
             <More label="How this price was made">

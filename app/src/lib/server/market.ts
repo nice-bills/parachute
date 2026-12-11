@@ -3,6 +3,7 @@ import path from "node:path";
 import { installCache } from "./cache";
 import { coinByMint, coinDetail, dailyPrices, search, CoinDetail, CG_PLAN } from "../coingecko";
 import { LAYERS, Priors, quote, Tenor, tierFor, QuoteOutput } from "../pricing";
+import { tradesWeekdaysOnly, weekdayRule, groupOf } from "../universe";
 
 installCache();
 
@@ -45,6 +46,7 @@ export type TokenQuotes = {
   quotes: (QuoteOutput & { tenor: Tenor; layer: number; floorDrop: number; limitDrop: number })[];
   plan: string;
   at: string;
+  group: string | null;
 };
 
 export async function quotesFor(q: string): Promise<TokenQuotes> {
@@ -52,12 +54,19 @@ export async function quotesFor(q: string): Promise<TokenQuotes> {
   const hist = await dailyPrices(coin.id);
   const prices = hist.map((p) => p[1]);
   const tier = tierFor(coin.marketCap);
+  // Stocks and real-world assets don't behave like crypto peers, so they are priced on their own history.
+  const weekdays = tradesWeekdaysOnly(coin.id);
   const quotes = [];
   for (const tenor of [1, 7] as Tenor[]) {
+    const rule = weekdayRule(coin.id, tenor);
     for (const [i, l] of LAYERS.entries()) {
-      const out = quote({ prices, tenor, layer: l, tier, priors: loadPriors(), volume24hUsd: coin.volume24h });
+      const out = quote({ prices, tenor, layer: l, tier, priors: weekdays ? null : loadPriors(), volume24hUsd: coin.volume24h });
+      if (rule && out.ok) Object.assign(out, { ok: false, reason: rule });
       quotes.push({ ...out, sample: out.sample.slice(0, 400), tenor, layer: i, ...l });
     }
   }
-  return { coin, tier, days: prices.length, history: hist, quotes, plan: CG_PLAN, at: new Date().toISOString() };
+  return {
+    coin, tier, days: prices.length, history: hist, quotes, plan: CG_PLAN, at: new Date().toISOString(),
+    group: groupOf(coin.id) ?? (weekdays ? "stock" : null),
+  };
 }
