@@ -16,7 +16,7 @@ function Spark({ v }: { v: number[] }) {
   const up = v[v.length - 1] >= v[0];
   return (
     <svg width="80" height="24" aria-hidden="true" className="hidden sm:block">
-      <path d={d} fill="none" stroke={up ? "#57524a" : "#e5560f"} strokeWidth={1.5} />
+      <path d={d} fill="none" stroke={up ? "#0e8a4f" : "#e5484d"} strokeWidth={1.5} />
     </svg>
   );
 }
@@ -45,7 +45,7 @@ export default function ExplorePage() {
   return (
     <div className="space-y-8">
       <section className="space-y-3">
-        <h1 className="text-[34px] font-display font-normal leading-[1.1] tracking-[-0.015em] text-ink md:text-5xl">What it costs to protect a week</h1>
+        <h1 className="text-[34px] font-display font-extrabold leading-[1.1] tracking-[-0.03em] text-ink md:text-5xl">What it costs to protect a week</h1>
         <p className="text-ink-2">7 days of cover on $1,000, for crypto, stocks and gold on Solana. Tap one to protect it.</p>
         <div className="flex gap-2" role="group" aria-label="Pays if it falls more than">
           {FLOORS.map((f, i) => (

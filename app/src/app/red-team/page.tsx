@@ -64,7 +64,7 @@ export default function RedTeam() {
   return (
     <div className="space-y-8">
       <section className="max-w-2xl space-y-3">
-        <h1 className="text-[34px] md:text-5xl font-display font-normal leading-[1.1] tracking-[-0.015em] text-ink">
+        <h1 className="text-[34px] md:text-5xl font-display font-extrabold leading-[1.1] tracking-[-0.03em] text-ink">
           Can anyone rob the vault?
         </h1>
         <p className="text-lg text-ink-2">

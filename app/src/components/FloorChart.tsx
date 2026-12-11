@@ -123,33 +123,33 @@ export default function FloorChart({ history, price, tenor, floorPct, min, max, 
                 width={Math.max(g.x(v.end) - g.x(v.start), 2)}
                 y={PAD_T}
                 height={h - PAD_T - PAD_B}
-                fill="#e5560f"
-                fillOpacity={0.16}
+                fill="#e5484d"
+                fillOpacity={0.1}
               />
             ))}
-          <path d={g.area} fill="#1d1b18" fillOpacity={0.04} />
-          <path d={g.path} fill="none" stroke="#1d1b18" strokeWidth={1.5} strokeLinejoin="round" />
-          {hp && <circle cx={g.x(hp[0])} cy={g.y(hp[1])} r={3.5} fill="#1d1b18" />}
-          <rect x={zoneX} y={PAD_T} width={w - zoneX} height={h - PAD_T - PAD_B} fill="#e5560f" fillOpacity={0.05} rx={8} />
-          <line x1={zoneX} x2={w} y1={nowY} y2={nowY} stroke="#8a847a" strokeWidth={1} />
-          <circle cx={zoneX} cy={nowY} r={4} fill="#1d1b18" />
+          <path d={g.area} fill="#2f5bff" fillOpacity={0.06} />
+          <path d={g.path} fill="none" stroke="#2f5bff" strokeWidth={2} strokeLinejoin="round" />
+          {hp && <circle cx={g.x(hp[0])} cy={g.y(hp[1])} r={3.5} fill="#2f5bff" />}
+          <rect x={zoneX} y={PAD_T} width={w - zoneX} height={h - PAD_T - PAD_B} fill="#0d0f14" fillOpacity={0.025} rx={8} />
+          <line x1={zoneX} x2={w} y1={nowY} y2={nowY} stroke="#8b90a0" strokeWidth={1} />
+          <circle cx={zoneX} cy={nowY} r={4.5} fill="#2f5bff" stroke="#fff" strokeWidth={2} />
           {guides.map((f) => {
             const fy = g.y(price * (1 - f / 100));
             return (
               <g key={f}>
-                <line x1={zoneX} x2={w} y1={fy} y2={fy} stroke="#d9d4ca" strokeWidth={1} strokeDasharray="2 4" />
-                <text x={zoneX + 6} y={fy - 4} fontSize={11} fill="#8a847a">
+                <line x1={zoneX} x2={w} y1={fy} y2={fy} stroke="#dfe2ea" strokeWidth={1} strokeDasharray="2 4" />
+                <text x={zoneX + 6} y={fy - 4} fontSize={11} fill="#8b90a0">
                   −{f}%
                 </text>
               </g>
             );
           })}
-          <rect x={zoneX} y={selY} width={w - zoneX} height={Math.max(h - PAD_B - selY, 0)} fill="#e5560f" fillOpacity={0.07} />
-          <line x1={zoneX} x2={w} y1={selY} y2={selY} stroke="#e5560f" strokeWidth={2} />
-          <text x={4} y={h - 6} fontSize={11} fill="#8a847a">
+          <rect x={zoneX} y={selY} width={w - zoneX} height={Math.max(h - PAD_B - selY, 0)} fill="#e5484d" fillOpacity={0.07} />
+          <line x1={zoneX} x2={w} y1={selY} y2={selY} stroke="#0d0f14" strokeWidth={2} strokeDasharray="6 5" />
+          <text x={4} y={h - 6} fontSize={11} fill="#8b90a0">
             {new Date(g.t0).toLocaleDateString("en", { month: "short", year: "numeric" })}
           </text>
-          <text x={zoneX - 4} y={h - 6} fontSize={11} fill="#8a847a" textAnchor="end">
+          <text x={zoneX - 4} y={h - 6} fontSize={11} fill="#8b90a0" textAnchor="end">
             today
           </text>
         </svg>
@@ -174,7 +174,7 @@ export default function FloorChart({ history, price, tenor, floorPct, min, max, 
             if (["ArrowDown", "ArrowRight", "PageDown"].includes(e.key)) onFloor(Math.min(floorPct + step, max));
             if (["ArrowUp", "ArrowLeft", "PageUp"].includes(e.key)) onFloor(Math.max(floorPct - step, min));
           }}
-          className={`absolute flex h-11 cursor-grab items-center gap-2 whitespace-nowrap rounded-full bg-accent px-4 text-sm font-medium text-white shadow-[0_4px_14px_rgb(229_86_15/0.35)] num outline-none focus-visible:ring-2 focus-visible:ring-ink active:cursor-grabbing ${
+          className={`absolute flex h-11 cursor-grab items-center gap-2 whitespace-nowrap rounded-full bg-ink px-4 text-sm font-semibold text-white shadow-[0_4px_14px_rgb(13_15_20/0.3)] num outline-none focus-visible:ring-2 focus-visible:ring-accent active:cursor-grabbing ${
             dragging ? "scale-105" : "transition-[top,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]"
           }`}
           style={{ top: selY - 22, right: 8, touchAction: "none" }}

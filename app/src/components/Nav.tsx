@@ -28,10 +28,10 @@ export default function Nav() {
   }
   const [menu, setMenu] = useState(false);
   return (
-    <header className="border-b border-line bg-paper/80 backdrop-blur sticky top-0 z-20">
+    <header className="sticky top-0 z-20 bg-paper/85 backdrop-blur">
       <div className="mx-auto max-w-6xl px-4 md:px-5 h-16 flex items-center gap-3 md:gap-6">
-        <Link href="/" className="flex items-center gap-2 font-medium text-ink whitespace-nowrap">
-          <svg aria-hidden width="20" height="20" viewBox="0 0 20 20" fill="none" className="text-accent-ink">
+        <Link href="/" className="flex items-center gap-2 text-lg font-extrabold tracking-[-0.02em] text-ink whitespace-nowrap">
+          <svg aria-hidden width="20" height="20" viewBox="0 0 20 20" fill="none" className="text-accent">
             <path d="M2 9a8 6 0 0 1 16 0Z" fill="currentColor" />
             <path d="M2.5 9 10 17l7.5-8M10 9v8" stroke="currentColor" strokeWidth="1.25" strokeLinejoin="round" />
           </svg>
@@ -43,7 +43,7 @@ export default function Nav() {
             <Link
               key={href}
               href={href}
-              className={`relative whitespace-nowrap px-3 py-1.5 transition-colors duration-150 ${path === href ? "text-ink after:absolute after:inset-x-3 after:-bottom-[16px] after:h-[1.5px] after:bg-accent" : "text-ink-2 hover:text-ink"}`}
+              className={`whitespace-nowrap rounded-full px-3.5 py-1.5 font-medium transition-colors duration-150 ${path === href ? "bg-surface text-ink" : "text-ink-2 hover:text-ink"}`}
             >
               {label}
             </Link>
@@ -52,7 +52,7 @@ export default function Nav() {
         <div className="ml-auto flex items-center gap-2 md:gap-3">
           <button
             onClick={faucet}
-            className="hidden md:block whitespace-nowrap text-xs rounded-md border border-line-strong px-3 py-2 text-ink-2 hover:bg-ink/[0.04]"
+            className="hidden md:block whitespace-nowrap rounded-full bg-surface px-3.5 py-2 text-sm font-medium text-ink-2 hover:bg-sunk hover:text-ink"
           >
             Get test USDC
           </button>
@@ -61,7 +61,7 @@ export default function Nav() {
             onClick={() => setMenu(!menu)}
             aria-label={menu ? "Close menu" : "Open menu"}
             aria-expanded={menu}
-            className="md:hidden flex h-10 w-10 items-center justify-center rounded-lg border border-line-strong text-ink"
+            className="md:hidden flex h-10 w-10 items-center justify-center rounded-full bg-surface text-ink"
           >
             {menu ? (
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -75,7 +75,7 @@ export default function Nav() {
           </button>
         </div>
       </div>
-      {msg && <div className="text-center text-xs py-1.5 bg-accent/[0.12] text-accent-ink">{msg}</div>}
+      {msg && <div className="text-center text-sm py-2 bg-accent/[0.1] text-accent-ink">{msg}</div>}
       {menu && (
         <nav className="md:hidden border-t border-line px-4 py-3 space-y-1 text-base">
           {LINKS.map(([href, label]) => (
@@ -83,7 +83,7 @@ export default function Nav() {
               key={href}
               href={href}
               onClick={() => setMenu(false)}
-              className={`block rounded-md px-3 py-2.5 ${path === href ? "bg-ink/[0.06] text-ink" : "text-ink-2"}`}
+              className={`block rounded-2xl px-4 py-3 font-medium ${path === href ? "bg-surface text-ink" : "text-ink-2"}`}
             >
               {label}
             </Link>
@@ -93,7 +93,7 @@ export default function Nav() {
               faucet();
               setMenu(false);
             }}
-            className="mt-2 w-full rounded-md border border-line-strong px-3 py-2.5 text-left text-ink-2"
+            className="mt-2 w-full rounded-2xl bg-surface px-4 py-3 text-left font-medium text-ink-2"
           >
             Get test USDC
           </button>

@@ -75,7 +75,7 @@ export default function Vault() {
   return (
     <div className="space-y-8">
       <div className="space-y-2">
-        <h1 className="text-[34px] font-display font-normal leading-[1.1] tracking-[-0.015em] text-ink md:text-5xl">Earn what buyers pay</h1>
+        <h1 className="text-[34px] font-display font-extrabold leading-[1.1] tracking-[-0.03em] text-ink md:text-5xl">Earn what buyers pay</h1>
         <p className="max-w-xl text-ink-2">
           Put test USDC in the vault. Every premium goes in, every payout comes out, and you own your share of both.
         </p>

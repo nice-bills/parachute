@@ -43,7 +43,7 @@ type Proof = {
   calibrationPayout: { textbook: Cal[]; fhs: Cal[]; parachute: Cal[] };
 };
 
-const C = { tb: "#8a847a", fhs: "#57524a", para: "#e5560f", actual: "#1d1b18" };
+const C = { tb: "#8b90a0", fhs: "#5b6070", para: "#2f5bff", actual: "#0d0f14" };
 const GROUP_LABEL: Record<string, string> = {
   all: "All",
   "1d": "1-day",
@@ -81,13 +81,13 @@ function CalChart({
             data={data}
             margin={{ left: -12, right: 4, top: 4, bottom: 0 }}
           >
-            <CartesianGrid stroke="#e6e2da" vertical={false} />
-            <XAxis dataKey="decile" tick={{ fill: "#57524a", fontSize: 11 }} />
-            <YAxis tick={{ fill: "#57524a", fontSize: 11 }} unit="%" />
+            <CartesianGrid stroke="#eceef3" vertical={false} />
+            <XAxis dataKey="decile" tick={{ fill: "#5b6070", fontSize: 11 }} />
+            <YAxis tick={{ fill: "#5b6070", fontSize: 11 }} unit="%" />
             <Tooltip
               contentStyle={{
-                background: "#fdfcf9",
-                border: "1px solid #d9d4ca",
+                background: "#ffffff",
+                border: "1px solid #dfe2ea",
                 fontSize: 12,
               }}
               formatter={(v) => `${Number(v).toFixed(3)}%`}
@@ -191,7 +191,7 @@ export default function ProofPage() {
   return (
     <div className="space-y-8">
       <section className="max-w-2xl space-y-3">
-        <h1 className="text-[34px] md:text-5xl font-display font-normal leading-[1.1] tracking-[-0.015em] text-ink">
+        <h1 className="text-[34px] md:text-5xl font-display font-extrabold leading-[1.1] tracking-[-0.03em] text-ink">
           Are the prices right?
         </h1>
         <p className="text-lg text-ink-2">
@@ -233,30 +233,30 @@ export default function ProofPage() {
               data={fair}
               margin={{ left: -20, right: 4, top: 4, bottom: 0 }}
             >
-              <CartesianGrid stroke="#e6e2da" vertical={false} />
+              <CartesianGrid stroke="#eceef3" vertical={false} />
               <XAxis
                 dataKey="group"
-                tick={{ fill: "#57524a", fontSize: 11 }}
+                tick={{ fill: "#5b6070", fontSize: 11 }}
                 tickLine={false}
                 axisLine={false}
               />
               <YAxis
                 domain={[0, 1.2]}
                 ticks={[0, 0.5, 1]}
-                tick={{ fill: "#57524a", fontSize: 11 }}
+                tick={{ fill: "#5b6070", fontSize: 11 }}
                 tickLine={false}
                 axisLine={false}
               />
               <Tooltip
                 contentStyle={{
-                  background: "#fdfcf9",
-                  border: "1px solid #d9d4ca",
+                  background: "#ffffff",
+                  border: "1px solid #dfe2ea",
                   fontSize: 12,
                 }}
                 formatter={(v) => Number(v).toFixed(2)}
               />
               <Legend wrapperStyle={{ fontSize: 12 }} />
-              <ReferenceLine y={1} stroke="#1d1b18" strokeDasharray="4 4" />
+              <ReferenceLine y={1} stroke="#0d0f14" strokeDasharray="4 4" />
               <Bar
                 dataKey="tb"
                 name="Textbook"

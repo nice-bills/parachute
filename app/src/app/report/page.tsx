@@ -45,7 +45,7 @@ export default function ReportPage() {
         <p className="text-sm text-ink-2 num">
           {day(data.from)} to {day(data.to)}
         </p>
-        <h1 className="max-w-3xl text-[34px] font-display font-normal leading-[1.1] tracking-[-0.015em] text-ink md:text-5xl">
+        <h1 className="max-w-3xl text-[34px] font-display font-extrabold leading-[1.1] tracking-[-0.03em] text-ink md:text-5xl">
           {paying.length} of {data.rows.length} tokens fell more than {FLOORS[floor]}% this week
         </h1>
         <div className="flex flex-wrap items-center gap-2">
@@ -131,7 +131,7 @@ function Hit({ r, floor }: { r: ReportRow; floor: number }) {
       </div>
       <div className="my-4 border-t border-dashed border-line-strong" />
       <p className="text-xs text-ink-3">Paid out</p>
-      <div className="font-display text-5xl leading-none text-good num">{fmtUsd(r.pay[floor] * 1000, 0)}</div>
+      <div className="font-display text-5xl font-extrabold tracking-[-0.03em] leading-none text-good num">{fmtUsd(r.pay[floor] * 1000, 0)}</div>
       <p className="mt-3 text-sm text-ink-2 num">
         on $1,000 of cover that cost {r.cost[floor] === null ? "nothing (none was sold)" : fmtUsd(r.cost[floor]! * 1000)}
       </p>

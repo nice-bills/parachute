@@ -75,7 +75,7 @@ export default function Policies() {
     <div className="space-y-8">
       <div className="flex items-end justify-between gap-4">
         <div className="space-y-2">
-          <h1 className="text-[34px] font-display font-normal leading-[1.1] tracking-[-0.015em] text-ink md:text-5xl">Policies</h1>
+          <h1 className="text-[34px] font-display font-extrabold leading-[1.1] tracking-[-0.03em] text-ink md:text-5xl">Policies</h1>
           <p className="text-ink-2">Every policy sold, read live from Solana.</p>
         </div>
         <div className="flex items-center gap-4 text-sm text-ink-2">

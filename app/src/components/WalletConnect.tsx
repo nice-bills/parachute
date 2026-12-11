@@ -59,10 +59,10 @@ function ConnectSheet({ onClose }: { onClose: () => void }) {
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-labelledby="connect-title">
       <button aria-label="Close" onClick={onClose} className="absolute inset-0 bg-ink/30 backdrop-blur-[2px]" />
-      <div className="relative w-full max-w-sm rounded-t-2xl border border-line bg-surface p-5 pb-[max(20px,env(safe-area-inset-bottom))] shadow-[0_24px_60px_-20px_rgb(29_27_24/0.35)] sm:rounded-2xl">
+      <div className="relative w-full max-w-sm rounded-t-[26px] bg-paper p-5 pb-[max(20px,env(safe-area-inset-bottom))] shadow-[0_24px_60px_-20px_rgb(13_15_20/0.35)] sm:rounded-[26px]">
         <div className="flex items-start justify-between gap-4">
           <div>
-            <h2 id="connect-title" className="font-display text-2xl text-ink">Connect a wallet</h2>
+            <h2 id="connect-title" className="font-display text-2xl font-extrabold tracking-[-0.02em] text-ink">Connect a wallet</h2>
             <p className="mt-1 text-sm text-ink-2">Parachute runs on Solana devnet. Nothing here costs real money.</p>
           </div>
           <button onClick={onClose} aria-label="Close" className="-mr-2 -mt-1 flex h-10 w-10 items-center justify-center rounded-lg text-ink-2 hover:bg-ink/[0.05]">
@@ -76,7 +76,7 @@ function ConnectSheet({ onClose }: { onClose: () => void }) {
                 <button
                   onClick={() => choose(w.adapter.name)}
                   disabled={!!picked && connecting}
-                  className="flex min-h-14 w-full items-center gap-3 rounded-xl border border-line bg-paper px-3 py-2.5 text-left transition-[transform,border-color] duration-150 hover:border-line-strong active:scale-[0.98] disabled:opacity-60"
+                  className="flex min-h-14 w-full items-center gap-3 rounded-2xl bg-surface px-3 py-2.5 text-left transition-[transform,border-color] duration-150 hover:bg-sunk active:scale-[0.98] disabled:opacity-60"
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={w.adapter.icon} alt="" width={32} height={32} className="h-8 w-8 rounded-lg" />
@@ -105,14 +105,14 @@ export function ConnectButton() {
   const [menu, setMenu] = useState(false);
   if (!publicKey)
     return (
-      <button onClick={open} className="whitespace-nowrap rounded-lg bg-ink px-3.5 py-2 text-sm font-medium text-paper transition-[transform,background-color] duration-150 hover:bg-ink/85 active:scale-[0.97]">
+      <button onClick={open} className="whitespace-nowrap rounded-full bg-ink px-4 py-2 text-sm font-semibold text-paper transition-[transform,background-color] duration-150 hover:bg-ink/85 active:scale-[0.97]">
         Connect
       </button>
     );
   const a = publicKey.toBase58();
   return (
     <div className="relative">
-      <button onClick={() => setMenu(!menu)} aria-expanded={menu} className="flex items-center gap-2 whitespace-nowrap rounded-lg border border-line-strong px-3 py-2 text-sm text-ink num">
+      <button onClick={() => setMenu(!menu)} aria-expanded={menu} className="flex items-center gap-2 whitespace-nowrap rounded-full bg-surface px-3.5 py-2 text-sm font-medium text-ink num">
         {wallet && (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={wallet.adapter.icon} alt="" width={16} height={16} className="h-4 w-4 rounded" />
@@ -120,7 +120,7 @@ export function ConnectButton() {
         {a.slice(0, 4)}…{a.slice(-4)}
       </button>
       {menu && (
-        <div className="absolute right-0 top-[calc(100%+6px)] z-30 w-44 rounded-xl border border-line bg-surface p-1 shadow-[0_16px_40px_-16px_rgb(29_27_24/0.3)]">
+        <div className="absolute right-0 top-[calc(100%+6px)] z-30 w-44 rounded-xl border border-line bg-surface p-1 shadow-[0_16px_40px_-16px_rgb(13_15_20/0.3)]">
           <button onClick={() => { navigator.clipboard?.writeText(a); setMenu(false); }} className="block w-full rounded-lg px-3 py-2 text-left text-sm text-ink hover:bg-ink/[0.05]">Copy address</button>
           <button onClick={() => { disconnect(); setMenu(false); }} className="block w-full rounded-lg px-3 py-2 text-left text-sm text-ink hover:bg-ink/[0.05]">Disconnect</button>
         </div>
@@ -149,7 +149,7 @@ function PhoneReturnNotice() {
   if (!r) return null;
   const what = r.label ?? "Your transaction";
   return (
-    <div className="fixed inset-x-3 bottom-3 z-40 mx-auto max-w-md rounded-xl border border-line bg-surface px-4 py-3 text-sm shadow-[0_16px_40px_-16px_rgb(29_27_24/0.3)]" role="status">
+    <div className="fixed inset-x-3 bottom-3 z-40 mx-auto max-w-md rounded-xl border border-line bg-surface px-4 py-3 text-sm shadow-[0_16px_40px_-16px_rgb(13_15_20/0.3)]" role="status">
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
           {r.error ? (
