@@ -22,6 +22,9 @@ services:
         value: izygPxKQoRD3HCoJew5pxfxheBMkdW656815NCHiFaD
       - key: COINGECKO_API_KEY
         sync: false
+      # The hosted signer is made from this seed (set it with Render's Generate button).
+      - key: ORACLE_SEED
+        sync: false
       - key: ORACLE_SECRET_KEY
         sync: false
       # Private testing lock: every page needs this password until it's removed.

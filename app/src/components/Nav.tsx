@@ -46,7 +46,7 @@ export default function Nav() {
             <Link
               key={href}
               href={href}
-              className={`whitespace-nowrap rounded-md px-3 py-1.5 ${path === href ? "bg-ink/[0.06] text-ink" : "text-ink-2 hover:text-ink"}`}
+              className={`relative whitespace-nowrap px-3 py-1.5 transition-colors duration-150 ${path === href ? "text-ink after:absolute after:inset-x-3 after:-bottom-[16px] after:h-[1.5px] after:bg-accent" : "text-ink-2 hover:text-ink"}`}
             >
               {label}
             </Link>

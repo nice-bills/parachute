@@ -323,7 +323,7 @@ export default function Home() {
                   <div className="min-w-0 flex-1">
                     <div className="text-xs text-ink-2">You pay, once</div>
                     <div className="flex items-baseline gap-2">
-                      <span className="text-2xl font-medium text-ink num lg:text-5xl">{fmtUsd(price)}</span>
+                      <span className="font-display text-3xl leading-tight text-ink num lg:text-6xl">{fmtUsd(price)}</span>
                       {saved >= 0.01 && <s className="text-sm text-ink-3 num">{fmtUsd(cover * sel.rate)}</s>}
                     </div>
                     {saved >= 0.01 && streak && (

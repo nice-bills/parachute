@@ -11,7 +11,7 @@ async function token(pw: string) {
 }
 
 export async function proxy(req: NextRequest) {
-  const pw = process.env.SITE_PASSWORD;
+  const pw = process.env.SITE_PASSWORD?.trim();
   if (!pw) return NextResponse.next();
   const path = req.nextUrl.pathname;
   if (OPEN.some((p) => path === p || (p.endsWith("/") && path.startsWith(p)))) return NextResponse.next();

@@ -98,7 +98,7 @@ export default function ReportPage() {
           <Link
             key={r.id}
             href={`/?token=${r.id}&days=7&floor=${FLOORS[floor]}`}
-            className="grid min-h-12 grid-cols-[1fr_auto_auto] items-center gap-x-6 rounded-lg px-1 text-sm hover:bg-surface sm:grid-cols-[1fr_auto_auto_auto]"
+            className="grid min-h-12 grid-cols-[1fr_auto_auto] items-center gap-x-6 rounded-lg px-1 text-sm hover:bg-ink/[0.03] sm:grid-cols-[1fr_auto_auto_auto]"
           >
             <span className="text-ink">{r.symbol}</span>
             <span className={`text-right num ${r.R < 0 ? "text-accent-ink" : "text-ink-2"}`}>{fall(r.R)}</span>
@@ -121,14 +121,19 @@ export default function ReportPage() {
 
 function Hit({ r, floor }: { r: ReportRow; floor: number }) {
   return (
-    <Link href={`/?token=${r.id}&days=7&floor=${FLOORS[floor]}`} className="card block space-y-3 transition-colors hover:border-line-strong">
+    <Link
+      href={`/?token=${r.id}&days=7&floor=${FLOORS[floor]}`}
+      className="card block transition-[transform,border-color] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] hover:-translate-y-0.5 hover:border-line-strong"
+    >
       <div className="flex items-baseline justify-between">
         <span className="font-medium text-ink">{r.symbol}</span>
         <span className="text-sm text-accent-ink num">{fall(r.R)}</span>
       </div>
-      <div className="text-4xl font-medium text-ink num">{fmtUsd(r.pay[floor] * 1000, 0)}</div>
-      <p className="text-sm text-ink-2 num">
-        paid on $1,000 of cover that cost {r.cost[floor] === null ? "nothing (none was sold)" : fmtUsd(r.cost[floor]! * 1000)}
+      <div className="my-4 border-t border-dashed border-line-strong" />
+      <p className="text-xs text-ink-3">Paid out</p>
+      <div className="font-display text-5xl leading-none text-good num">{fmtUsd(r.pay[floor] * 1000, 0)}</div>
+      <p className="mt-3 text-sm text-ink-2 num">
+        on $1,000 of cover that cost {r.cost[floor] === null ? "nothing (none was sold)" : fmtUsd(r.cost[floor]! * 1000)}
       </p>
     </Link>
   );

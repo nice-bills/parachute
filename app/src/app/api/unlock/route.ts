@@ -2,8 +2,8 @@ import { unlockToken } from "@/proxy";
 
 export async function POST(req: Request) {
   const { password } = (await req.json().catch(() => ({}))) as { password?: string };
-  const pw = process.env.SITE_PASSWORD;
-  if (!pw || password !== pw) return Response.json({ error: "That password isn't right" }, { status: 401 });
+  const pw = process.env.SITE_PASSWORD?.trim();
+  if (!pw || password?.trim() !== pw) return Response.json({ error: "That password isn't right" }, { status: 401 });
   const res = Response.json({ ok: true });
   res.headers.set(
     "Set-Cookie",

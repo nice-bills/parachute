@@ -136,7 +136,7 @@ export default function FloorChart({ history, price, tenor, floors, layer, onLay
                 x2={w}
                 y1={fy}
                 y2={fy}
-                stroke={i === layer ? "#e5560f" : "#52525b"}
+                stroke={i === layer ? "#e5560f" : "#b8b2a7"}
                 strokeWidth={i === layer ? 2 : 1}
                 strokeDasharray="5 5"
               />
