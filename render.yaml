@@ -8,7 +8,7 @@ services:
     rootDir: app
     buildCommand: npm ci && npm run build
     startCommand: npm run start
-    healthCheckPath: /api/vault
+    healthCheckPath: /api/health
     envVars:
       - key: NODE_VERSION
         value: "22"
@@ -23,4 +23,7 @@ services:
       - key: COINGECKO_API_KEY
         sync: false
       - key: ORACLE_SECRET_KEY
+        sync: false
+      # Private testing lock: every page needs this password until it's removed.
+      - key: SITE_PASSWORD
         sync: false
