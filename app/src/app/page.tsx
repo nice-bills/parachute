@@ -33,14 +33,14 @@ const lengthWord = (t: number) => (t === 1 ? "1 day" : `${t} days`);
 /** The caption printed under a blank, like a field label on a paper form. */
 function Cap({ children }: { children: string }) {
   return (
-    <span aria-hidden="true" className="pointer-events-none absolute left-1/2 top-[calc(100%+3px)] -translate-x-1/2 whitespace-nowrap font-sans text-[11px] font-medium leading-none tracking-normal text-ink-3 md:text-xs">
+    <span aria-hidden="true" className="pointer-events-none absolute left-1/2 top-[calc(100%+4px)] hidden -translate-x-1/2 whitespace-nowrap font-sans text-xs font-medium leading-none tracking-normal text-ink-3 md:block">
       {children}
     </span>
   );
 }
 
 const BLANK =
-  "relative inline rounded-xl bg-accent/[0.08] px-2 py-0.5 text-accent box-decoration-clone transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-accent/[0.14]";
+  "relative inline-block whitespace-nowrap rounded-[0.35em] bg-accent/[0.08] px-[0.22em] leading-[1.25] text-accent transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-accent/[0.14]";
 
 /** A blank in the sentence: a word you can change, shown as a blue pill. */
 function Blank({ cap, children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { cap: string }) {
@@ -195,10 +195,20 @@ export default function Home() {
     el?.focus({ preventScroll: true });
   }
   const back = sel ? cover * (sel.limitDrop - sel.floorDrop) : 0;
+  // When a floor isn't offered, point to the closest one that is.
+  const nearest = sel && !sel.ok
+    ? rows.filter((q) => q.ok).sort((a, b) => Math.abs(a.floorPct - floorPct) - Math.abs(b.floorPct - floorPct))[0]
+    : undefined;
+  const why = (q: Q) =>
+    /bet, not insurance/.test(q.reason ?? "")
+      ? `A drop that small happens too often (${pct(q.pAny, 0)} of the time) to insure.`
+      : /full limit/.test(q.reason ?? "")
+        ? "A crash that deep is too likely for the vault to cover."
+        : q.reason ?? "";
   const chg = data?.coin.change24h ?? null;
 
   return (
-    <div className="space-y-6 pb-36 lg:pb-0">
+    <div className="space-y-6 pb-[calc(10rem+env(safe-area-inset-bottom))] lg:pb-0">
       <section className="space-y-4">
         {data && (
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink-2">
@@ -210,13 +220,14 @@ export default function Home() {
           </div>
         )}
         {fromWallet && <p className="text-sm text-good">{fromWallet}</p>}
-        <h1 className="max-w-5xl text-[30px] font-bold leading-[1.8] tracking-[-0.025em] text-ink md:text-[52px] md:leading-[1.62]">
+        <h1 className="max-w-5xl text-[26px] font-bold leading-[1.6] tracking-[-0.025em] text-ink sm:text-[32px] md:text-[48px] md:leading-[1.75]">
           Protect{" "}
-          <span className={`${BLANK} inline-block focus-within:bg-accent/[0.16]`}>
+          <span className={`${BLANK} focus-within:bg-accent/[0.16]`}>
           $<span className="inline-grid">
           {/* An invisible copy of the number sizes the box to exactly what's typed. */}
           <span aria-hidden="true" className="invisible col-start-1 row-start-1 whitespace-pre num">{coverText || "0"}</span>
           <input
+            size={1}
             aria-label="Amount to protect in US dollars"
             inputMode="numeric"
             value={coverText}
@@ -340,7 +351,7 @@ export default function Home() {
             <div className="space-y-3">
               <div className="card space-y-1">
                 <p className="text-[15px] text-ink-2">Paid if {sym || "it"} falls more than</p>
-                <div className="font-display text-[56px] font-extrabold leading-none tracking-[-0.04em] text-ink num lg:text-[72px]">{floorPct}%</div>
+                <div className="font-display text-[44px] font-extrabold leading-none tracking-[-0.04em] text-ink num md:text-[56px] lg:text-[72px]">{floorPct}%</div>
                 <input
                   id="floor-range"
                   type="range"
@@ -378,9 +389,27 @@ export default function Home() {
                 ))}
               </div>
 
-              <div className="fixed inset-x-0 bottom-0 z-10 border-t border-line bg-paper/95 px-5 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-3.5 backdrop-blur lg:static lg:rounded-[22px] lg:border lg:bg-paper lg:p-5">
+              <div className="fixed inset-x-0 bottom-0 z-10 border-t border-line bg-paper px-5 pb-[calc(0.9rem+env(safe-area-inset-bottom))] pt-3 shadow-[0_-8px_24px_-12px_rgb(13_15_20/0.15)] after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-[50vh] after:bg-paper lg:static lg:rounded-[22px] lg:border lg:p-5 lg:shadow-none lg:after:hidden">
                 {!sel.ok ? (
-                  <div className="text-sm text-warn">{sel.reason}</div>
+                  <div className="flex items-center gap-3">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[15px] font-semibold text-ink">
+                        Not offered at {floorPct}% for {lengthWord(tenor)}
+                      </p>
+                      <p className="text-[13px] leading-snug text-ink-2">{why(sel)}</p>
+                    </div>
+                    {nearest && (
+                      <button
+                        onClick={() => {
+                          edit();
+                          setFloorPct(nearest.floorPct);
+                        }}
+                        className="min-h-12 shrink-0 rounded-full bg-ink px-5 text-[15px] font-bold text-paper transition-transform duration-150 active:scale-[0.97]"
+                      >
+                        Use {nearest.floorPct}%
+                      </button>
+                    )}
+                  </div>
                 ) : (
                   <div className="flex items-center gap-4">
                     <div className="min-w-0 flex-1">
