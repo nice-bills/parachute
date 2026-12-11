@@ -2,6 +2,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
+import { useConnectSheet } from "@/components/WalletConnect";
+import { labelNextPhoneTx } from "@/lib/deeplinkWallet";
 import { PublicKey } from "@solana/web3.js";
 import Attribution from "@/components/Attribution";
 import More from "@/components/More";
@@ -69,6 +71,7 @@ export default function Home() {
   const [streak, setStreak] = useState<Streak | null>(null);
   const { connection } = useConnection();
   const { publicKey, sendTransaction } = useWallet();
+  const { open: openConnect } = useConnectSheet();
 
   const load = useCallback(async (q: string) => {
     setLoading(true);
@@ -172,6 +175,7 @@ export default function Home() {
       }).then((r) => r.json())) as SignedQuote & { error?: string };
       if (sq.error) throw new Error(sq.error);
       setBusy("Approve the purchase in your wallet…");
+      labelNextPhoneTx(`Your ${sym} cover`);
       const sig = await sendWith(connection, publicKey, (tx, c) => sendTransaction(tx, c), buyIxs(sq, new PublicKey(usdcMint)));
       setDone({ sig, policy: policyPda(BigInt(sq.quote.policyId)).toBase58() });
       loadStreak(publicKey);
@@ -403,8 +407,8 @@ export default function Home() {
                     <div className="hidden text-xs text-warn lg:block">The most you can protect on this token is {fmtUsd(sel.maxCoverUsd, 0)}.</div>
                   )}
                   <button
-                    onClick={buy}
-                    disabled={!publicKey || !!busy || !usdcMint}
+                    onClick={publicKey ? buy : openConnect}
+                    disabled={!!busy || !usdcMint}
                     className="min-h-12 shrink-0 rounded-xl bg-ink px-5 font-medium text-paper transition-[transform,background-color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-ink/85 active:scale-[0.97] disabled:opacity-40 lg:w-full"
                   >
                     {publicKey ? "Buy protection" : "Connect to buy"}

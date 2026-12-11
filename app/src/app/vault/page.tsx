@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
+import { labelNextPhoneTx } from "@/lib/deeplinkWallet";
 import { PublicKey } from "@solana/web3.js";
 import { depositIxs, withdrawIxs, sendWith, fmtUsd, fmtPrice, pct, short, explorer } from "@/lib/client";
 import Attribution from "@/components/Attribution";
@@ -50,6 +51,7 @@ export default function Vault() {
         kind === "deposit"
           ? depositIxs(publicKey, mint, BigInt(Math.round(amt * 1e6)))
           : withdrawIxs(publicKey, mint, BigInt(Math.round((amt / v.sharePrice) * 1e6)));
+      labelNextPhoneTx(kind === "deposit" ? "Your deposit" : "Your withdrawal");
       const sig = await sendWith(connection, publicKey, (tx, c) => sendTransaction(tx, c), ixs);
       setMsg(`Done. ${sig.slice(0, 8)}…`);
       load();

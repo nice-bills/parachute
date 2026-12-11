@@ -1,13 +1,10 @@
 "use client";
 import Link from "next/link";
-import dynamic from "next/dynamic";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
+import { ConnectButton } from "./WalletConnect";
 
-const WalletButton = dynamic(() => import("@solana/wallet-adapter-react-ui").then((m) => m.WalletMultiButton), {
-  ssr: false,
-});
 
 const LINKS = [
   ["/", "Get cover"],
@@ -59,7 +56,7 @@ export default function Nav() {
           >
             Get test USDC
           </button>
-          <WalletButton />
+          <ConnectButton />
           <button
             onClick={() => setMenu(!menu)}
             aria-label={menu ? "Close menu" : "Open menu"}
