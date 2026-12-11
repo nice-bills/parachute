@@ -1,26 +1,120 @@
 @import "tailwindcss";
 
+/* Parachute: a paper policy form with canopy-orange blanks.
+   Warm neutral ramp, one accent, ink for actions. */
 @theme inline {
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+  --font-display: var(--font-newsreader);
+
+  --color-paper: #f5f3ee;
+  --color-surface: #fdfcf9;
+  --color-sunk: #efece6;
+  --color-ink: #1d1b18;
+  --color-ink-2: #57524a;
+  --color-ink-3: #8a847a;
+  --color-line: rgb(29 27 24 / 0.09);
+  --color-line-strong: rgb(29 27 24 / 0.16);
+  --color-accent: #e5560f;
+  --color-accent-ink: #b4420b;
+  --color-good: #2d7a4b;
+  --color-bad: #b42318;
+  --color-warn: #9a5a06;
 }
 
+:root {
+  color-scheme: light;
+}
 body {
   font-family: var(--font-geist-sans), system-ui, sans-serif;
+  background: var(--color-paper);
+  color: var(--color-ink);
+}
+::selection {
+  background: rgb(229 86 15 / 0.18);
 }
 
 .card {
-  @apply rounded-2xl border border-white/10 bg-[#16181d] p-5;
+  @apply rounded-2xl border border-line bg-surface p-5 shadow-[0_1px_2px_rgb(29_27_24/0.04)] md:p-6;
 }
 .num {
   font-variant-numeric: tabular-nums;
 }
+.field {
+  @apply rounded-xl border border-line-strong bg-surface px-3 py-2.5 text-base text-ink outline-none transition-colors focus:border-ink/40;
+}
+.btn-primary {
+  @apply min-h-11 rounded-xl bg-ink px-5 text-sm font-medium text-paper transition-colors hover:bg-ink/85 disabled:opacity-40;
+}
+.text-bad {
+  color: var(--color-bad);
+}
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+/* Wallet adapter, restyled to sit in the palette. */
 .wallet-adapter-button-trigger {
-  background: #f97316 !important;
+  background: var(--color-ink) !important;
+  color: var(--color-paper) !important;
   height: 40px !important;
+  font-family: inherit !important;
   font-size: 13px !important;
-  border-radius: 8px !important;
+  font-weight: 500 !important;
+  border-radius: 10px !important;
   white-space: nowrap !important;
+}
+.wallet-adapter-button-trigger:not([disabled]):hover {
+  background: rgb(29 27 24 / 0.85) !important;
+}
+.wallet-adapter-modal-wrapper {
+  background: var(--color-surface) !important;
+  color: var(--color-ink) !important;
+  border: 1px solid var(--color-line) !important;
+  border-radius: 16px !important;
+  box-shadow: 0 12px 32px rgb(29 27 24 / 0.12) !important;
+  font-family: var(--font-geist-sans), system-ui, sans-serif !important;
+}
+.wallet-adapter-modal-title {
+  color: var(--color-ink) !important;
+  font-weight: 500 !important;
+}
+.wallet-adapter-modal-overlay {
+  background: rgb(29 27 24 / 0.35) !important;
+}
+.wallet-adapter-modal-list .wallet-adapter-button {
+  color: var(--color-ink) !important;
+  font-family: inherit !important;
+  font-weight: 500 !important;
+}
+.wallet-adapter-modal-list .wallet-adapter-button:not([disabled]):hover {
+  background: var(--color-sunk) !important;
+}
+.wallet-adapter-modal-button-close {
+  background: var(--color-sunk) !important;
+}
+.wallet-adapter-modal-button-close svg {
+  fill: var(--color-ink-2) !important;
+}
+.wallet-adapter-modal-list-more {
+  color: var(--color-ink-2) !important;
+}
+.wallet-adapter-modal-list-more svg {
+  fill: var(--color-ink-2) !important;
+}
+.wallet-adapter-dropdown-list {
+  background: var(--color-surface) !important;
+  border: 1px solid var(--color-line) !important;
+  box-shadow: 0 8px 24px rgb(29 27 24 / 0.12) !important;
+}
+.wallet-adapter-dropdown-list-item {
+  color: var(--color-ink) !important;
+  font-family: inherit !important;
+  font-weight: 400 !important;
+}
+.wallet-adapter-dropdown-list-item:not([disabled]):hover {
+  background: var(--color-sunk) !important;
 }
 @media (max-width: 767px) {
   .wallet-adapter-button-trigger {
@@ -30,13 +124,4 @@ body {
   .wallet-adapter-button-trigger .wallet-adapter-button-start-icon {
     display: none !important;
   }
-}
-.field {
-  @apply rounded-xl border border-white/15 bg-[#0e0f12] px-3 py-2.5 text-base text-white outline-none focus:border-orange-400;
-}
-.btn-primary {
-  @apply min-h-11 rounded-xl bg-orange-500 px-5 text-sm font-medium text-white disabled:opacity-50;
-}
-.text-bad {
-  @apply text-red-300;
 }

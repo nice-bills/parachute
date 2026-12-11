@@ -36,16 +36,16 @@ export default function ReportPage() {
     setTimeout(() => setCopied(false), 2000);
   }
 
-  if (err) return <p className="text-sm text-red-300">{err}</p>;
-  if (!data) return <p className="text-sm text-zinc-400">Reading the week from CoinGecko…</p>;
+  if (err) return <p className="text-sm text-bad">{err}</p>;
+  if (!data) return <p className="text-sm text-ink-2">Reading the week from CoinGecko…</p>;
 
   return (
     <div className="space-y-10">
       <section className="space-y-4">
-        <p className="text-sm text-zinc-400 num">
+        <p className="text-sm text-ink-2 num">
           {day(data.from)} to {day(data.to)}
         </p>
-        <h1 className="max-w-3xl text-3xl font-medium tracking-tight text-white md:text-5xl">
+        <h1 className="max-w-3xl text-[34px] font-display font-normal leading-[1.1] tracking-[-0.015em] text-ink md:text-5xl">
           {paying.length} of {data.rows.length} tokens fell more than {FLOORS[floor]}% this week
         </h1>
         <div className="flex flex-wrap items-center gap-2">
@@ -56,22 +56,22 @@ export default function ReportPage() {
                 onClick={() => setFloor(i)}
                 aria-pressed={floor === i}
                 className={`min-h-11 rounded-full px-4 text-sm num transition-colors ${
-                  floor === i ? "bg-orange-500 text-white" : "border border-white/10 text-zinc-300 hover:border-white/30"
+                  floor === i ? "bg-ink text-paper" : "border border-line text-ink-2 hover:border-ink/30"
                 }`}
               >
                 {f}%
               </button>
             ))}
           </div>
-          <span className="mx-1 hidden h-6 w-px bg-white/10 sm:block" aria-hidden="true" />
-          <button onClick={copy} className="min-h-11 rounded-full border border-white/10 px-4 text-sm text-zinc-300 hover:border-white/30">
+          <span className="mx-1 hidden h-6 w-px bg-ink/[0.06] sm:block" aria-hidden="true" />
+          <button onClick={copy} className="min-h-11 rounded-full border border-line px-4 text-sm text-ink-2 hover:border-ink/30">
             {copied ? "Link copied" : "Copy link"}
           </button>
           <a
             href={`https://x.com/intent/post?text=${encodeURIComponent(shareText)}`}
             target="_blank"
             rel="noreferrer"
-            className="flex min-h-11 items-center rounded-full border border-white/10 px-4 text-sm text-zinc-300 hover:border-white/30"
+            className="flex min-h-11 items-center rounded-full border border-line px-4 text-sm text-ink-2 hover:border-ink/30"
           >
             Share on X
           </a>
@@ -87,8 +87,8 @@ export default function ReportPage() {
       )}
 
       <section className="card space-y-1">
-        <h2 className="px-1 pb-2 font-medium text-white">Every token, worst week first</h2>
-        <div className="grid grid-cols-[1fr_auto_auto] gap-x-6 px-1 pb-2 text-xs text-zinc-500 sm:grid-cols-[1fr_auto_auto_auto]">
+        <h2 className="px-1 pb-2 font-medium text-ink">Every token, worst week first</h2>
+        <div className="grid grid-cols-[1fr_auto_auto] gap-x-6 px-1 pb-2 text-xs text-ink-3 sm:grid-cols-[1fr_auto_auto_auto]">
           <span>Token</span>
           <span className="text-right">7 days</span>
           <span className="hidden text-right sm:block">Cover cost</span>
@@ -98,19 +98,19 @@ export default function ReportPage() {
           <Link
             key={r.id}
             href={`/?token=${r.id}&days=7&floor=${FLOORS[floor]}`}
-            className="grid min-h-12 grid-cols-[1fr_auto_auto] items-center gap-x-6 rounded-lg px-1 text-sm hover:bg-white/[0.03] sm:grid-cols-[1fr_auto_auto_auto]"
+            className="grid min-h-12 grid-cols-[1fr_auto_auto] items-center gap-x-6 rounded-lg px-1 text-sm hover:bg-surface sm:grid-cols-[1fr_auto_auto_auto]"
           >
-            <span className="text-white">{r.symbol}</span>
-            <span className={`text-right num ${r.R < 0 ? "text-orange-300" : "text-zinc-400"}`}>{fall(r.R)}</span>
-            <span className="hidden text-right text-zinc-400 num sm:block">{r.cost[floor] === null ? "none" : fmtUsd(r.cost[floor]! * 1000)}</span>
-            <span className={`text-right num ${r.pay[floor] > 0 ? "font-medium text-emerald-300" : "text-zinc-500"}`}>
+            <span className="text-ink">{r.symbol}</span>
+            <span className={`text-right num ${r.R < 0 ? "text-accent-ink" : "text-ink-2"}`}>{fall(r.R)}</span>
+            <span className="hidden text-right text-ink-2 num sm:block">{r.cost[floor] === null ? "none" : fmtUsd(r.cost[floor]! * 1000)}</span>
+            <span className={`text-right num ${r.pay[floor] > 0 ? "font-medium text-good" : "text-ink-3"}`}>
               {r.pay[floor] > 0 ? fmtUsd(r.pay[floor] * 1000, 0) : "nothing"}
             </span>
           </Link>
         ))}
       </section>
 
-      <p className="text-xs leading-relaxed text-zinc-500">
+      <p className="text-xs leading-relaxed text-ink-3">
         For $1,000 of 7-day cover bought on {day(data.from)}, priced only on prices known that day. Uses daily closing prices; a real
         policy settles on the average of its last 24 hours. A new report every week.
       </p>
@@ -121,13 +121,13 @@ export default function ReportPage() {
 
 function Hit({ r, floor }: { r: ReportRow; floor: number }) {
   return (
-    <Link href={`/?token=${r.id}&days=7&floor=${FLOORS[floor]}`} className="card block space-y-3 transition-colors hover:border-white/20">
+    <Link href={`/?token=${r.id}&days=7&floor=${FLOORS[floor]}`} className="card block space-y-3 transition-colors hover:border-line-strong">
       <div className="flex items-baseline justify-between">
-        <span className="font-medium text-white">{r.symbol}</span>
-        <span className="text-sm text-orange-300 num">{fall(r.R)}</span>
+        <span className="font-medium text-ink">{r.symbol}</span>
+        <span className="text-sm text-accent-ink num">{fall(r.R)}</span>
       </div>
-      <div className="text-4xl font-medium text-white num">{fmtUsd(r.pay[floor] * 1000, 0)}</div>
-      <p className="text-sm text-zinc-400 num">
+      <div className="text-4xl font-medium text-ink num">{fmtUsd(r.pay[floor] * 1000, 0)}</div>
+      <p className="text-sm text-ink-2 num">
         paid on $1,000 of cover that cost {r.cost[floor] === null ? "nothing (none was sold)" : fmtUsd(r.cost[floor]! * 1000)}
       </p>
     </Link>

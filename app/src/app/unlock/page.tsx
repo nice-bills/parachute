@@ -20,7 +20,7 @@ export default function Unlock() {
   }
   return (
     <form onSubmit={go} className="mx-auto mt-16 flex max-w-sm flex-col gap-4">
-      <h1 className="text-2xl font-medium">Parachute is in private testing</h1>
+      <h1 className="text-[34px] font-display font-normal leading-[1.1] md:text-5xl">Parachute is in private testing</h1>
       <label className="flex flex-col gap-2 text-sm">
         Password
         <input type="password" autoFocus value={pw} onChange={(e) => setPw(e.target.value)} className="field" />

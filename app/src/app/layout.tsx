@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { Geist, Geist_Mono, Newsreader } from "next/font/google";
 import Providers from "@/components/Providers";
 import Nav from "@/components/Nav";
 import "./globals.css";
 
 const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
+const newsreader = Newsreader({ variable: "--font-newsreader", subsets: ["latin"], style: ["normal"], weight: ["400", "500"] });
 
 export const metadata: Metadata = {
   title: "Parachute: a price floor for any Solana token",
@@ -15,17 +16,17 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
-      <body className="min-h-full flex flex-col bg-[#0e0f12] text-zinc-200">
+    <html lang="en" className={`${geistSans.variable} ${geistMono.variable} ${newsreader.variable} h-full antialiased`}>
+      <body className="min-h-full flex flex-col bg-paper text-ink">
         <Providers>
           <Nav />
-          <main className="flex-1 mx-auto w-full max-w-6xl px-5 py-8">{children}</main>
-          <footer className="border-t border-white/10 py-6 text-center text-xs text-zinc-500">
+          <main className="flex-1 mx-auto w-full max-w-6xl px-5 py-10 md:px-8 md:py-14">{children}</main>
+          <footer className="border-t border-line py-6 text-center text-xs text-ink-3">
             Data by{" "}
-            <a className="underline hover:text-zinc-300" href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">
+            <a className="underline hover:text-ink-2" href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">
               CoinGecko API
             </a>{" "}
-            · Solana devnet · test USDC has no value
+            on Solana devnet. Test USDC has no value.
           </footer>
         </Providers>
       </body>

@@ -4,6 +4,8 @@ import {
   getAssociatedTokenAddressSync,
   createAssociatedTokenAccountIdempotentInstruction,
   createMintToInstruction,
+  createTransferInstruction,
+  getMint,
 } from "@solana/spl-token";
 import { connection, sendAsOracle, usdcMint } from "@/lib/server/chain";
 import { oracle } from "@/lib/server/oracle";
@@ -21,9 +23,14 @@ export async function POST(req: Request) {
     last.set(owner, Date.now());
     const mint = await usdcMint();
     const ata = getAssociatedTokenAddressSync(mint, who);
+    const me = oracle().publicKey;
+    // The signer mints when it holds the mint authority; otherwise it pays out of its own stock.
+    const isMinter = (await getMint(connection, mint)).mintAuthority?.equals(me);
     const ixs = [
-      createAssociatedTokenAccountIdempotentInstruction(oracle().publicKey, ata, who, mint),
-      createMintToInstruction(mint, ata, oracle().publicKey, 1_000_000_000n),
+      createAssociatedTokenAccountIdempotentInstruction(me, ata, who, mint),
+      isMinter
+        ? createMintToInstruction(mint, ata, me, 1_000_000_000n)
+        : createTransferInstruction(getAssociatedTokenAddressSync(mint, me), ata, me, 1_000_000_000n),
     ];
     const bal = await connection.getBalance(who);
     if (bal < 0.01 * LAMPORTS_PER_SOL)

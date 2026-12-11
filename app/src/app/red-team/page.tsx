@@ -64,22 +64,22 @@ export default function RedTeam() {
   return (
     <div className="space-y-8">
       <section className="max-w-2xl space-y-3">
-        <h1 className="text-3xl md:text-4xl font-medium tracking-tight text-white">
+        <h1 className="text-[34px] md:text-5xl font-display font-normal leading-[1.1] tracking-[-0.015em] text-ink">
           Can anyone rob the vault?
         </h1>
-        <p className="text-lg text-zinc-400">
+        <p className="text-lg text-ink-2">
           We tried nine ways against the live program on devnet. Nothing is
           spent.
         </p>
       </section>
 
       {r?.error && (
-        <div className="card text-red-300 text-sm">
+        <div className="card text-bad text-sm">
           Couldn&apos;t reach devnet: {r.error}
         </div>
       )}
       {!r && busy && (
-        <div className="text-zinc-400 text-sm">
+        <div className="text-ink-2 text-sm">
           Running the attacks on devnet…
         </div>
       )}
@@ -88,24 +88,24 @@ export default function RedTeam() {
         <>
           <section className="card flex flex-wrap items-center justify-between gap-4">
             <div>
-              <div className="text-5xl font-medium text-emerald-400 num">
+              <div className="text-5xl font-medium text-good num">
                 {refused} of {r.results.length}
               </div>
-              <div className="text-zinc-300">
+              <div className="text-ink-2">
                 attacks refused by the program
               </div>
             </div>
             <button
               onClick={run}
               disabled={busy}
-              className="rounded-lg bg-orange-500 hover:bg-orange-400 disabled:opacity-50 px-4 py-2 text-sm font-medium text-black"
+              className="min-h-10 rounded-xl bg-ink hover:bg-ink/85 disabled:opacity-50 px-4 text-sm font-medium text-paper transition-colors"
             >
               {busy ? "Running…" : "Run them again"}
             </button>
           </section>
 
           {r.recorded && (
-            <p className="text-xs text-amber-300">
+            <p className="text-xs text-warn">
               Showing the last live run on devnet, from{" "}
               {new Date(r.at).toUTCString()}. This server has no price signer
               key to repeat it.
@@ -113,7 +113,7 @@ export default function RedTeam() {
           )}
 
           <section className="space-y-2">
-            <p className="text-xs text-zinc-500">
+            <p className="text-xs text-ink-3">
               Tap an attack to see what it tried and the program&apos;s answer.
             </p>
             {r.results.map((a, i) => (
@@ -123,38 +123,38 @@ export default function RedTeam() {
                   onClick={() => setOpen(open === i ? null : i)}
                 >
                   <span
-                    className={`text-lg ${a.refused ? "text-emerald-400" : "text-red-400"}`}
+                    className={`text-lg ${a.refused ? "text-good" : "text-bad"}`}
                   >
                     {a.refused ? "✓" : "✗"}
                   </span>
-                  <span className="flex-1 text-white text-sm">{a.name}</span>
-                  <span className="text-zinc-500 text-xs">
+                  <span className="flex-1 text-ink text-sm">{a.name}</span>
+                  <span className="text-ink-3 text-xs">
                     {open === i ? "Hide" : "Details"}
                   </span>
                 </button>
                 {open === i && (
                   <div className="px-4 pb-4 space-y-2 text-xs">
-                    <p className="text-zinc-300">{a.how}</p>
+                    <p className="text-ink-2">{a.how}</p>
                     <p>
-                      <span className="text-zinc-500">Program said </span>
+                      <span className="text-ink-3">Program said </span>
                       <span
-                        className={`font-mono ${a.refused ? "text-emerald-300" : "text-red-300"}`}
+                        className={`font-mono ${a.refused ? "text-good" : "text-bad"}`}
                       >
                         {a.got}
                       </span>
-                      <span className="text-zinc-500">
+                      <span className="text-ink-3">
                         {" "}
                         (expected {a.expect})
                       </span>
                     </p>
-                    <pre className="text-[11px] leading-relaxed text-zinc-400 bg-black/30 rounded-lg p-3 overflow-x-auto">
+                    <pre className="text-[11px] leading-relaxed text-ink-2 bg-ink/[0.05] rounded-lg p-3 overflow-x-auto">
                       {a.logs.join("\n")}
                     </pre>
                   </div>
                 )}
               </div>
             ))}
-            <p className="text-xs text-zinc-500">
+            <p className="text-xs text-ink-3">
               Each one is a real transaction against program{" "}
               <a
                 className="underline"
@@ -172,7 +172,7 @@ export default function RedTeam() {
 
       <More label="What about crashing the price on purpose?">
         <div className="space-y-4">
-          <p className="text-sm text-zinc-300 max-w-3xl">
+          <p className="text-sm text-ink-2 max-w-3xl">
             Policies settle on the average CoinGecko price over the last {win}{" "}
             hours before expiry, not on one print. CoinGecko&apos;s price is
             itself a volume-weighted blend across many exchanges and pools, so a
@@ -180,18 +180,18 @@ export default function RedTeam() {
           </p>
           <div className="grid md:grid-cols-3 gap-4 text-sm">
             <label className="space-y-1">
-              <span className="text-zinc-400 text-xs">Policy length</span>
+              <span className="text-ink-2 text-xs">Policy length</span>
               <select
                 value={tenor}
                 onChange={(e) => setTenor(Number(e.target.value) as 1 | 7)}
-                className="w-full rounded-lg bg-black/30 border border-white/10 px-3 py-2"
+                className="w-full rounded-lg bg-ink/[0.05] border border-line px-3 py-2"
               >
                 <option value={1}>1 day (6-hour average)</option>
                 <option value={7}>7 days (24-hour average)</option>
               </select>
             </label>
             <label className="space-y-1">
-              <span className="text-zinc-400 text-xs">
+              <span className="text-ink-2 text-xs">
                 How far you push the price down: {dump}%
               </span>
               <input
@@ -204,7 +204,7 @@ export default function RedTeam() {
               />
             </label>
             <label className="space-y-1">
-              <span className="text-zinc-400 text-xs">
+              <span className="text-ink-2 text-xs">
                 How long you hold it there: {hours} h
               </span>
               <input
@@ -218,21 +218,21 @@ export default function RedTeam() {
             </label>
           </div>
           <div className="flex flex-wrap items-baseline gap-x-6 gap-y-1">
-            <p className="text-sm text-zinc-300">
+            <p className="text-sm text-ink-2">
               Settlement price moves{" "}
-              <span className="num text-2xl font-medium text-white">
+              <span className="num text-2xl font-medium text-ink">
                 {move.toFixed(1)}%
               </span>
             </p>
             <p
-              className={`text-sm ${move >= needed ? "text-amber-300" : "text-emerald-300"}`}
+              className={`text-sm ${move >= needed ? "text-warn" : "text-good"}`}
             >
               {move >= needed
                 ? `That reaches the shallowest floor, but you'd have held a ${dump}% crash for ${h} hours, buying back everything others sell into it.`
                 : `Not enough to reach even the shallowest floor (${needed}% down). The attack pays nothing.`}
             </p>
           </div>
-          <p className="text-xs text-zinc-500">
+          <p className="text-xs text-ink-3">
             On top of that, cover per token is capped at 0.2% of its 24-hour
             trading volume, so the most an attacker could win is small next to
             the cost of moving the whole market.

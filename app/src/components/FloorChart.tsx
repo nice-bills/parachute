@@ -96,7 +96,7 @@ export default function FloorChart({ history, price, tenor, floors, layer, onLay
 
   return (
     <div className="space-y-2">
-      <div className="flex items-baseline justify-between text-xs text-zinc-400 num">
+      <div className="flex items-baseline justify-between text-xs text-ink-2 num">
         <span>{hp ? `${new Date(hp[0]).toLocaleDateString("en", { month: "short", day: "numeric" })} · ${fmtPrice(hp[1])}` : tenor === 7 ? "The last year" : "The last 90 days"}</span>
         <span>Your {tenor === 7 ? "7 days" : "day"}</span>
       </div>
@@ -119,16 +119,16 @@ export default function FloorChart({ history, price, tenor, floors, layer, onLay
                 width={Math.max(g.x(v.end) - g.x(v.start), 2)}
                 y={PAD_T}
                 height={h - PAD_T - PAD_B}
-                fill="#f97316"
+                fill="#e5560f"
                 fillOpacity={0.16}
               />
             ))}
-          <path d={g.area} fill="#e4e4e7" fillOpacity={0.04} />
-          <path d={g.path} fill="none" stroke="#e4e4e7" strokeWidth={1.5} strokeLinejoin="round" />
-          {hp && <circle cx={g.x(hp[0])} cy={g.y(hp[1])} r={3.5} fill="#e4e4e7" />}
-          <rect x={zoneX} y={PAD_T} width={w - zoneX} height={h - PAD_T - PAD_B} fill="#f97316" fillOpacity={0.05} rx={8} />
-          <line x1={zoneX} x2={w} y1={nowY} y2={nowY} stroke="#71717a" strokeWidth={1} />
-          <circle cx={zoneX} cy={nowY} r={4} fill="#e4e4e7" />
+          <path d={g.area} fill="#1d1b18" fillOpacity={0.04} />
+          <path d={g.path} fill="none" stroke="#1d1b18" strokeWidth={1.5} strokeLinejoin="round" />
+          {hp && <circle cx={g.x(hp[0])} cy={g.y(hp[1])} r={3.5} fill="#1d1b18" />}
+          <rect x={zoneX} y={PAD_T} width={w - zoneX} height={h - PAD_T - PAD_B} fill="#e5560f" fillOpacity={0.05} rx={8} />
+          <line x1={zoneX} x2={w} y1={nowY} y2={nowY} stroke="#8a847a" strokeWidth={1} />
+          <circle cx={zoneX} cy={nowY} r={4} fill="#1d1b18" />
           {floorYs.map((fy, i) => (
             <g key={i}>
               <line
@@ -136,21 +136,21 @@ export default function FloorChart({ history, price, tenor, floors, layer, onLay
                 x2={w}
                 y1={fy}
                 y2={fy}
-                stroke={i === layer ? "#f97316" : "#52525b"}
+                stroke={i === layer ? "#e5560f" : "#52525b"}
                 strokeWidth={i === layer ? 2 : 1}
                 strokeDasharray="5 5"
               />
               {i !== layer && (
-                <text x={w - 6} y={fy - 4} textAnchor="end" fontSize={11} fill="#71717a">
+                <text x={w - 6} y={fy - 4} textAnchor="end" fontSize={11} fill="#8a847a">
                   −{Math.round(floors[i] * 100)}%
                 </text>
               )}
             </g>
           ))}
-          <text x={4} y={h - 6} fontSize={11} fill="#71717a">
+          <text x={4} y={h - 6} fontSize={11} fill="#8a847a">
             {new Date(g.t0).toLocaleDateString("en", { month: "short", year: "numeric" })}
           </text>
-          <text x={zoneX - 4} y={h - 6} fontSize={11} fill="#71717a" textAnchor="end">
+          <text x={zoneX - 4} y={h - 6} fontSize={11} fill="#8a847a" textAnchor="end">
             today
           </text>
         </svg>
@@ -167,7 +167,7 @@ export default function FloorChart({ history, price, tenor, floors, layer, onLay
             if (e.key === "ArrowDown" || e.key === "ArrowRight") onLayer(Math.min(layer + 1, floors.length - 1));
             if (e.key === "ArrowUp" || e.key === "ArrowLeft") onLayer(Math.max(layer - 1, 0));
           }}
-          className="absolute flex h-9 cursor-grab items-center gap-1.5 whitespace-nowrap rounded-full bg-orange-500 px-3 text-xs font-medium text-white shadow-lg shadow-black/30 num outline-none transition-[top] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] focus-visible:ring-2 focus-visible:ring-white active:cursor-grabbing"
+          className="absolute flex h-9 cursor-grab items-center gap-1.5 whitespace-nowrap rounded-full bg-accent px-3 text-xs font-medium text-white shadow-[0_2px_8px_rgb(29_27_24/0.18)] num outline-none transition-[top] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] focus-visible:ring-2 focus-visible:ring-ink active:cursor-grabbing"
           style={{ top: selY - 18, right: 8 }}
         >
           <svg width="10" height="12" viewBox="0 0 10 12" aria-hidden="true">

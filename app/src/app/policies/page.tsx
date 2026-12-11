@@ -60,25 +60,25 @@ export default function Policies() {
       <button
         onClick={() => settle(p)}
         disabled={busy === p.address}
-        className="rounded-lg bg-orange-500 px-3 py-1.5 text-xs text-white disabled:opacity-50"
+        className="min-h-9 rounded-lg bg-ink px-3 text-xs font-medium text-paper hover:bg-ink/85 transition-colors disabled:opacity-50"
       >
         {busy === p.address ? "Settling…" : "Settle now"}
       </button>
     ) : p.status === "Paid out" ? (
-      <span className="text-emerald-300">Paid {fmtUsd(p.payout)}</span>
+      <span className="text-good">Paid {fmtUsd(p.payout)}</span>
     ) : p.status === "Open" ? (
-      <span className="text-zinc-400">{left(p.expiry, now)}</span>
+      <span className="text-ink-2">{left(p.expiry, now)}</span>
     ) : (
-      <span className="text-zinc-500">Ended, no payout</span>
+      <span className="text-ink-3">Ended, no payout</span>
     );
   return (
     <div className="space-y-8">
       <div className="flex items-end justify-between gap-4">
         <div className="space-y-2">
-          <h1 className="text-3xl font-medium tracking-tight text-white">Policies</h1>
-          <p className="text-zinc-400">Every policy sold, read live from Solana.</p>
+          <h1 className="text-[34px] font-display font-normal leading-[1.1] tracking-[-0.015em] text-ink md:text-5xl">Policies</h1>
+          <p className="text-ink-2">Every policy sold, read live from Solana.</p>
         </div>
-        <div className="flex items-center gap-4 text-sm text-zinc-400">
+        <div className="flex items-center gap-4 text-sm text-ink-2">
           {publicKey && (
             <label className="flex items-center gap-2">
               <input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} /> Only mine
@@ -89,11 +89,11 @@ export default function Policies() {
           </label>
         </div>
       </div>
-      {msg && <div className="rounded-lg bg-white/5 px-4 py-3 text-sm">{msg}</div>}
+      {msg && <div className="rounded-lg bg-ink/[0.04] px-4 py-3 text-sm">{msg}</div>}
       <div className="card overflow-x-auto p-0">
         <table className="w-full text-sm num">
-          <thead className="text-xs text-zinc-500 text-left">
-            <tr className="border-b border-white/10">
+          <thead className="text-xs text-ink-3 text-left">
+            <tr className="border-b border-line">
               <th className="p-4 font-normal">Token</th>
               <th className="p-4 font-normal text-right">Protected</th>
               {full && <th className="p-4 font-normal text-right">Paid</th>}
@@ -105,12 +105,12 @@ export default function Policies() {
           </thead>
           <tbody>
             {list.map((p) => (
-              <tr key={p.address} className="border-t border-white/5">
+              <tr key={p.address} className="border-t border-line">
                 <td className="p-4">
-                  <a className="text-white hover:underline" href={explorer("address", p.address)} target="_blank" rel="noreferrer">
+                  <a className="text-ink hover:underline" href={explorer("address", p.address)} target="_blank" rel="noreferrer">
                     {names[p.mint] ?? short(p.mint)}
                   </a>
-                  <span className="ml-2 text-xs text-zinc-500">{Math.round((p.expiry - p.start) / 86400)}-day</span>
+                  <span className="ml-2 text-xs text-ink-3">{Math.round((p.expiry - p.start) / 86400)}-day</span>
                 </td>
                 <td className="p-4 text-right">{fmtUsd(p.cover, 0)}</td>
                 {full && <td className="p-4 text-right">{fmtUsd(p.premium)}</td>}
@@ -122,7 +122,7 @@ export default function Policies() {
             ))}
             {!list.length && (
               <tr>
-                <td colSpan={full ? 7 : 3} className="p-8 text-center text-zinc-500">
+                <td colSpan={full ? 7 : 3} className="p-8 text-center text-ink-3">
                   No policies yet.
                 </td>
               </tr>
@@ -130,7 +130,7 @@ export default function Policies() {
           </tbody>
         </table>
       </div>
-      <p className="text-xs text-zinc-500">
+      <p className="text-xs text-ink-3">
         Anyone can settle a policy once it ends. It settles on the average CoinGecko price over its last hours, and the program
         checks the signed price before it pays.
       </p>
