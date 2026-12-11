@@ -1,1 +1,169 @@
-# parachute
+# Parachute
+
+**In plain words:** Parachute lets anyone who holds a small Solana token buy a price floor for a day or a week. If the token falls past the floor, they get paid in USDC. Today the only protection is selling. With Parachute you keep the token and still have a safety net.
+
+It works like travel insurance, but for a token you're holding this week.
+
+![Buying a floor on BONK](docs/screenshots/cover.png)
+
+*Data by [CoinGecko API](https://www.coingecko.com/en/api). Runs on Solana devnet with test USDC.*
+
+---
+
+## The problem
+
+Small tokens crash often, and nobody sells protection for them.
+
+In CoinGecko's daily prices for the past year, **62 of 83 volatile Solana tokens lost 30% or more in a single week at least once**. The median token's worst week was a 34% drop. Big tokens like SOL have options markets. A memecoin holder has two choices: sell, or watch.
+
+## What it does
+
+- **You keep the upside and cap the damage.** Pick a token, a length (1 or 7 days) and a floor (10%, 20% or 30% below today). If the price ends below the floor, you're paid the difference, up to a limit.
+- **You see a fair price, and why.** Every price is worked out from that token's own history on CoinGecko, blended with how similar tokens crashed, and shown next to the textbook price.
+- **Your payout doesn't depend on trusting a company.** The money sits in a Solana program. It pays only what the signed CoinGecko settlement price says, and it refuses any quote that wasn't signed exactly as sold.
+
+## How it works
+
+1. Search any Solana token by name or by its mint address.
+2. Choose 1 day or 7 days, and one of three floors. You get a price in a second.
+3. Connect a wallet and buy. Your premium goes into the shared vault, and the vault sets aside your maximum payout.
+4. When the policy ends, press **Settle** on the policies page. The program uses the average CoinGecko price over the last 6 hours (1-day) or 24 hours (7-day) and pays you if it's below your floor.
+5. People who deposit into the vault earn the premiums, and carry the risk.
+
+**Example:** you cover $1,000 of BONK for 7 days with a floor 10% down and a limit 40% down. If BONK ends 25% down, you get $150. If it ends 50% down, you get the most this floor pays: $300.
+
+## Why now
+
+- CoinGecko has prices for thousands of long-tail Solana tokens, with a year of daily history even for coins far too small for any options market. That history is what makes per-token pricing possible.
+- Solana is cheap enough to sell a $50 policy and settle it onchain, and a program can check a signature inside the same transaction. So the price signer signs a quote, and the program refuses it if even one number changes.
+
+## Proof it works
+
+| | |
+|---|---|
+| ![Proof page](docs/screenshots/proof.png) | ![Try-to-cheat page](docs/screenshots/red-team.png) |
+| **The prices hold up on a year of real crashes.** Paid out vs. priced: Parachute 0.80, textbook model 0.57 (1.00 is perfect). | **Nine attacks against the live program, all refused.** Each one is a real transaction, simulated on devnet. |
+| ![Policies](docs/screenshots/policies.png) | |
+| **Real policies on devnet**, settled from CoinGecko prices. | |
+
+- **Backtest (`/proof`):** we priced 36,057 past floors on 80 tokens, each using only prices known on that day, then checked what actually happened. Parachute's prices matched real payouts more closely than the textbook model overall, for both lengths, and for micro, small and mid caps. It charged micro caps 45% less than the textbook, and the vault still made money on them.
+- **What it gets wrong:** it overcharges the 6 large caps (too few peers), and in a head-to-head where buyers always take the cheaper price, the textbook vault earned more than Parachute (both were profitable). The token list is today's CoinGecko list, so tokens that died and were delisted are missing; that understates crashes. All of this is on the proof page.
+- **Attack tests:** 17 checks on a local chain (`npm run e2e:local`) and 9 on devnet (`/red-team`).
+
+## Deployed (Solana devnet)
+
+| What | Address |
+|---|---|
+| Program | [`4YkSwpGscvPzYvd7ghuKXaEc6tqg7K9y8MKfX5sKtSNP`](https://explorer.solana.com/address/4YkSwpGscvPzYvd7ghuKXaEc6tqg7K9y8MKfX5sKtSNP?cluster=devnet) |
+| Vault config | [`2xHevJJz9YTpfSTcUoCYKk2ymgtvBKftsSqcRPdBaxja`](https://explorer.solana.com/address/2xHevJJz9YTpfSTcUoCYKk2ymgtvBKftsSqcRPdBaxja?cluster=devnet) |
+| Vault (test USDC) | [`Fa2s4RaryxKXNhkX73VankTtk97ipciugrqXM7jkmHAv`](https://explorer.solana.com/address/Fa2s4RaryxKXNhkX73VankTtk97ipciugrqXM7jkmHAv?cluster=devnet) |
+| Test USDC mint | [`izygPxKQoRD3HCoJew5pxfxheBMkdW656815NCHiFaD`](https://explorer.solana.com/address/izygPxKQoRD3HCoJew5pxfxheBMkdW656815NCHiFaD?cluster=devnet) |
+| Price signer (oracle) | [`J44WJiAy8dmR2NJ3gHubsiJQ3Jx4Hw4HG4fV5ysaMzTD`](https://explorer.solana.com/address/J44WJiAy8dmR2NJ3gHubsiJQ3Jx4Hw4HG4fV5ysaMzTD?cluster=devnet) |
+
+- Program source: [`program/programs/parachute/src/lib.rs`](program/programs/parachute/src/lib.rs).
+- [`program/deploy/parachute.so`](program/deploy/parachute.so) is byte-for-byte the deployed program. `solana program dump -u devnet 4YkSwpGscvPzYvd7ghuKXaEc6tqg7K9y8MKfX5sKtSNP out.so && sha256sum out.so program/deploy/parachute.so` prints `e18e0737d47b5f3598cbe908bdab2450d6b5cf9767138a4c3ed0aa9a20986e32` for both.
+- Public addresses are also in [`deploy.devnet.json`](deploy.devnet.json).
+
+---
+
+## How the CoinGecko API is used
+
+CoinGecko is where every number in Parachute comes from. Remove it and there is no price, no settlement and no proof.
+
+| Job | Endpoint | Where |
+|---|---|---|
+| Find a token by name or mint address | `/search`, `/coins/solana/contract/{mint}` | [`app/src/lib/coingecko.ts`](app/src/lib/coingecko.ts) (`search`, `coinByMint`), [`app/src/lib/server/market.ts`](app/src/lib/server/market.ts) |
+| Price, market cap and 24h volume (size tier, cover cap) | `/coins/{id}` | `coinDetail` in `coingecko.ts` |
+| A year of daily closes to price the floor | `/coins/{id}/market_chart?days=365&interval=daily` | `dailyPrices`, used by [`app/src/lib/pricing.ts`](app/src/lib/pricing.ts) |
+| Settlement: average price over the last 6 or 24 hours | `/coins/{id}/market_chart/range` | `rangePrices`, used by [`app/src/app/api/settle/route.ts`](app/src/app/api/settle/route.ts) |
+| The 80-token backtest universe and peer priors | `/coins/markets?category=solana-meme-coins` and `solana-ecosystem` | [`app/scripts/backtest.ts`](app/scripts/backtest.ts) |
+
+How a price is made ([`pricing.ts`](app/src/lib/pricing.ts)):
+
+1. Take the token's daily returns from CoinGecko and divide each by the volatility at that time (an exponentially weighted average), so a calm past and a wild present are comparable.
+2. Replay 20,000 random 1- or 7-day runs built from those past moves at today's volatility, and average what the floor would pay.
+3. Blend that with the same number for peer tokens of the same size. The token's own history gets more weight the more of it there is (an insurer's credibility weight, n / (n + k)).
+4. Add a 30% margin, with a minimum price of 0.2% of cover. Refuse to sell if a full payout is more likely than 10%, any payout is more likely than 45%, the token has under 21 days of history, or the cover is more than 0.2% of its 24-hour volume.
+
+The key is read only from the environment (`COINGECKO_API_KEY` for a paid plan, `COINGECKO_DEMO_KEY` for a free Demo key). With no key, it falls back to CoinGecko's public API and spaces out its calls. "Data by CoinGecko API" is shown on every page that shows prices.
+
+## How Solana is used
+
+The Anchor program in [`lib.rs`](program/programs/parachute/src/lib.rs) holds the money and enforces the rules:
+
+- **Vault:** `deposit` and `withdraw` issue and burn vault shares. Nobody can withdraw money that backs open policies.
+- **`buy_policy`:** accepts a quote only if the instruction before it is an ed25519 signature from the price signer over the exact quote bytes (buyer, token, cover, premium, floor, limit, start, expiry, valid-until). It checks the buyer signed, the quote hasn't expired and the vault won't go past 50% reserved, then takes the premium and reserves the maximum payout.
+- **`settle_policy`:** after expiry, takes a signed CoinGecko average price, computes the payout onchain and pays the owner. It can't run twice.
+- **`publish_index`:** the price signer writes each token's current floor prices to an account at a fixed address (`["index", mint]`), so other Solana programs can read what protection costs. It's live for 10 tokens.
+
+## Run it
+
+You need Node 20+ and, for the local chain, the [Solana CLI](https://solana.com/docs/intro/installation).
+
+### 1. The app against the devnet deployment (read-only)
+
+```bash
+cd app
+npm ci
+cp .env.example .env.local
+npm run dev
+```
+
+Open http://localhost:3000. Search, quotes, the vault, policies, proof and try-to-cheat pages all work. Buying needs the devnet price signer's key, which isn't public, so use option 2 to buy and settle yourself.
+
+### 2. Everything on a local chain with your own keys
+
+```bash
+# from the repo root
+solana-test-validator --reset --bpf-program 4YkSwpGscvPzYvd7ghuKXaEc6tqg7K9y8MKfX5sKtSNP program/deploy/parachute.so
+```
+
+In a second terminal:
+
+```bash
+cd app
+npm ci
+npm run make-keys      # makes ../.keys/deployer.json and ../.keys/oracle.json (gitignored)
+npm run setup:local    # creates test USDC and the vault, seeds 50,000; writes ../deploy.local.json
+npm run e2e:local      # a real buy and settle plus every attack; ends with "17 passed, 0 failed"
+```
+
+To use the app on the local chain, put this in `app/.env.local`, with the mint printed by `setup:local`:
+
+```bash
+ORACLE_KEYPAIR_PATH=../.keys/oracle.json
+NEXT_PUBLIC_RPC_URL=http://127.0.0.1:8899
+NEXT_PUBLIC_PROGRAM_ID=4YkSwpGscvPzYvd7ghuKXaEc6tqg7K9y8MKfX5sKtSNP
+NEXT_PUBLIC_USDC_MINT=<usdcMint from ../deploy.local.json>
+```
+
+Then `npm run dev`, set your wallet to the local network, press **Get test USDC**, and buy a floor.
+
+### Other commands
+
+| Command | What it does |
+|---|---|
+| `npm run backtest` | Rebuilds `public/proof.json` and `public/priors.json` from CoinGecko (slow without a key). |
+| `npm run publish-index` | Publishes the protection index for 10 tokens (needs the oracle key). |
+| `cd program && cargo test` | Unit tests for the payout maths. |
+| `cd program && anchor build` | Rebuilds the program (Anchor 0.32.1). |
+
+## Known limits
+
+- Devnet only, with test USDC. Nothing here is real money.
+- One price signer signs quotes and settlements. It's the trust point; a production version would use several signers or an onchain feed of the CoinGecko price.
+- The vault is one pool for every token, capped at 50% reserved. It doesn't yet limit total cover per token across many buyers, beyond the volume cap on each policy.
+- The backtest misses delisted tokens, so real crash rates are likely higher than it shows.
+
+## Layout
+
+```
+program/                 Anchor program (Rust) and the deployed binary
+app/src/lib/pricing.ts   pricing engine
+app/src/lib/coingecko.ts CoinGecko client
+app/src/lib/onchain.ts   instruction builders and account decoders
+app/src/app/             pages (/, /policies, /vault, /proof, /red-team) and API routes
+app/scripts/             setup, backtest, attack tests, index publisher
+```
+
+Data by [CoinGecko API](https://www.coingecko.com/en/api).
