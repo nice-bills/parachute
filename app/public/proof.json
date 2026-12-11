@@ -1,15 +1,9 @@
 {
- "builtAt": "2026-12-10T23:47:23.462Z",
+ "builtAt": "2026-12-10T23:55:23.212Z",
  "source": "CoinGecko API: /coins/markets (categories solana-meme-coins, solana-ecosystem) and /coins/{id}/market_chart daily closes, 365 days",
  "method": "walk-forward; quote at day t uses prices up to t only; peer priors from the other half of tokens, windows ended by t",
  "survivorship": "Universe is tokens CoinGecko lists today. Delisted tokens need the paid inactive-coins list, so this run understates crashes.",
  "tokens": [
-  {
-   "id": "tether",
-   "symbol": "usdt",
-   "tier": "large",
-   "days": 365
-  },
   {
    "id": "solana",
    "symbol": "sol",
@@ -21,18 +15,6 @@
    "symbol": "link",
    "tier": "large",
    "days": 365
-  },
-  {
-   "id": "global-dollar",
-   "symbol": "usdg",
-   "tier": "large",
-   "days": 365
-  },
-  {
-   "id": "hashnote-usyc",
-   "symbol": "usyc",
-   "tier": "large",
-   "days": 223
   },
   {
    "id": "ondo-us-dollar-yield",
@@ -89,12 +71,6 @@
    "days": 365
   },
   {
-   "id": "superstate-short-duration-us-government-securities-fund-ustb",
-   "symbol": "ustb",
-   "tier": "mid",
-   "days": 365
-  },
-  {
    "id": "gatechain-token",
    "symbol": "gt",
    "tier": "mid",
@@ -107,12 +83,6 @@
    "days": 365
   },
   {
-   "id": "janus-henderson-anemoy-aaa-clo-fund",
-   "symbol": "jaaa",
-   "tier": "mid",
-   "days": 349
-  },
-  {
    "id": "render-token",
    "symbol": "render",
    "tier": "mid",
@@ -121,12 +91,6 @@
   {
    "id": "jupiter-perpetuals-liquidity-provider-token",
    "symbol": "jlp",
-   "tier": "mid",
-   "days": 365
-  },
-  {
-   "id": "euro-coin",
-   "symbol": "eurc",
    "tier": "mid",
    "days": 365
   },
@@ -161,20 +125,8 @@
    "days": 365
   },
   {
-   "id": "hastra-prime",
-   "symbol": "prime",
-   "tier": "mid",
-   "days": 365
-  },
-  {
    "id": "raydium",
    "symbol": "ray",
-   "tier": "mid",
-   "days": 365
-  },
-  {
-   "id": "ousg",
-   "symbol": "ousg",
    "tier": "mid",
    "days": 365
   },
@@ -183,12 +135,6 @@
    "symbol": "solvbtc",
    "tier": "mid",
    "days": 365
-  },
-  {
-   "id": "onyc",
-   "symbol": "onyc",
-   "tier": "mid",
-   "days": 364
   },
   {
    "id": "spx6900",
@@ -205,6 +151,36 @@
   {
    "id": "olympus",
    "symbol": "ohm",
+   "tier": "mid",
+   "days": 365
+  },
+  {
+   "id": "lombard-staked-btc",
+   "symbol": "lbtc",
+   "tier": "mid",
+   "days": 365
+  },
+  {
+   "id": "world-liberty-financial",
+   "symbol": "wlfi",
+   "tier": "mid",
+   "days": 365
+  },
+  {
+   "id": "virtual-protocol",
+   "symbol": "virtual",
+   "tier": "mid",
+   "days": 365
+  },
+  {
+   "id": "backpack",
+   "symbol": "bp",
+   "tier": "mid",
+   "days": 263
+  },
+  {
+   "id": "geodnet",
+   "symbol": "geod",
    "tier": "mid",
    "days": 365
   },
@@ -509,125 +485,125 @@
    "days": 167
   }
  ],
- "observations": 37878,
+ "observations": 36057,
  "books": {
   "all": {
    "textbook": {
-    "policies": 37878,
-    "premiums": 374.32,
-    "claims": 138.31,
-    "lossRatio": 0.37,
-    "pnl": 236
+    "policies": 36057,
+    "premiums": 375.33,
+    "claims": 142.4,
+    "lossRatio": 0.379,
+    "pnl": 232.93
    },
    "fhs": {
-    "policies": 37878,
-    "premiums": 298.56,
-    "claims": 138.31,
-    "lossRatio": 0.463,
-    "pnl": 160.25
+    "policies": 36057,
+    "premiums": 298.78,
+    "claims": 142.4,
+    "lossRatio": 0.477,
+    "pnl": 156.38
    },
    "parachute": {
-    "policies": 37737,
-    "premiums": 248.54,
-    "claims": 131.68,
-    "lossRatio": 0.53,
-    "pnl": 116.86
+    "policies": 35912,
+    "premiums": 249.06,
+    "claims": 135.77,
+    "lossRatio": 0.545,
+    "pnl": 113.29
    },
-   "parachuteDeclined": 141
+   "parachuteDeclined": 145
   },
   "7d": {
    "textbook": {
-    "policies": 11199,
-    "premiums": 234.86,
-    "claims": 90.7,
-    "lossRatio": 0.386,
-    "pnl": 144.16
+    "policies": 10659,
+    "premiums": 238,
+    "claims": 94.38,
+    "lossRatio": 0.397,
+    "pnl": 143.62
    },
    "fhs": {
-    "policies": 11199,
-    "premiums": 188.53,
-    "claims": 90.7,
-    "lossRatio": 0.481,
-    "pnl": 97.83
+    "policies": 10659,
+    "premiums": 190.87,
+    "claims": 94.38,
+    "lossRatio": 0.494,
+    "pnl": 96.49
    },
    "parachute": {
-    "policies": 11078,
-    "premiums": 153.59,
-    "claims": 84.67,
-    "lossRatio": 0.551,
-    "pnl": 68.92
+    "policies": 10534,
+    "premiums": 156.28,
+    "claims": 88.35,
+    "lossRatio": 0.565,
+    "pnl": 67.93
    },
-   "parachuteDeclined": 121
+   "parachuteDeclined": 125
   },
   "1d": {
    "textbook": {
-    "policies": 26679,
-    "premiums": 139.46,
-    "claims": 47.62,
-    "lossRatio": 0.341,
-    "pnl": 91.84
+    "policies": 25398,
+    "premiums": 137.34,
+    "claims": 48.02,
+    "lossRatio": 0.35,
+    "pnl": 89.32
    },
    "fhs": {
-    "policies": 26679,
-    "premiums": 110.03,
-    "claims": 47.62,
-    "lossRatio": 0.433,
-    "pnl": 62.41
+    "policies": 25398,
+    "premiums": 107.91,
+    "claims": 48.02,
+    "lossRatio": 0.445,
+    "pnl": 59.89
    },
    "parachute": {
-    "policies": 26659,
-    "premiums": 94.96,
-    "claims": 47.02,
-    "lossRatio": 0.495,
-    "pnl": 47.94
+    "policies": 25378,
+    "premiums": 92.77,
+    "claims": 47.42,
+    "lossRatio": 0.511,
+    "pnl": 45.35
    },
    "parachuteDeclined": 20
   },
   "large": {
    "textbook": {
-    "policies": 4089,
-    "premiums": 10.71,
+    "policies": 2862,
+    "premiums": 8.26,
     "claims": 2.46,
-    "lossRatio": 0.229,
-    "pnl": 8.25
+    "lossRatio": 0.298,
+    "pnl": 5.8
    },
    "fhs": {
-    "policies": 4089,
-    "premiums": 12.98,
+    "policies": 2862,
+    "premiums": 10.53,
     "claims": 2.46,
-    "lossRatio": 0.189,
-    "pnl": 10.53
+    "lossRatio": 0.233,
+    "pnl": 8.07
    },
    "parachute": {
-    "policies": 4089,
-    "premiums": 16.16,
+    "policies": 2862,
+    "premiums": 10.93,
     "claims": 2.46,
-    "lossRatio": 0.152,
-    "pnl": 13.71
+    "lossRatio": 0.225,
+    "pnl": 8.47
    },
    "parachuteDeclined": 0
   },
   "mid": {
    "textbook": {
-    "policies": 11898,
-    "premiums": 65.32,
-    "claims": 15.56,
-    "lossRatio": 0.238,
-    "pnl": 49.76
+    "policies": 11304,
+    "premiums": 68.79,
+    "claims": 19.64,
+    "lossRatio": 0.286,
+    "pnl": 49.14
    },
    "fhs": {
-    "policies": 11898,
-    "premiums": 59.07,
-    "claims": 15.56,
-    "lossRatio": 0.263,
-    "pnl": 43.51
+    "policies": 11304,
+    "premiums": 61.74,
+    "claims": 19.64,
+    "lossRatio": 0.318,
+    "pnl": 42.1
    },
    "parachute": {
-    "policies": 11888,
-    "premiums": 51.47,
-    "claims": 15.33,
-    "lossRatio": 0.298,
-    "pnl": 36.14
+    "policies": 11294,
+    "premiums": 53.82,
+    "claims": 19.41,
+    "lossRatio": 0.361,
+    "pnl": 34.41
    },
    "parachuteDeclined": 10
   },
@@ -648,10 +624,10 @@
    },
    "parachute": {
     "policies": 10836,
-    "premiums": 60.66,
+    "premiums": 61.85,
     "claims": 30.84,
-    "lossRatio": 0.508,
-    "pnl": 29.82
+    "lossRatio": 0.499,
+    "pnl": 31
    },
    "parachuteDeclined": 6
   },
@@ -671,83 +647,83 @@
     "pnl": 68.64
    },
    "parachute": {
-    "policies": 10924,
-    "premiums": 120.25,
+    "policies": 10920,
+    "premiums": 122.45,
     "claims": 83.06,
-    "lossRatio": 0.691,
-    "pnl": 37.2
+    "lossRatio": 0.678,
+    "pnl": 39.4
    },
-   "parachuteDeclined": 125
+   "parachuteDeclined": 129
   }
  },
  "fairPriceRatio": {
   "all": {
-   "tb": 0.562,
-   "fhs": 0.717,
-   "para": 0.795
+   "tb": 0.568,
+   "fhs": 0.724,
+   "para": 0.803
   },
   "7d": {
-   "tb": 0.524,
-   "fhs": 0.657,
-   "para": 0.728
+   "tb": 0.534,
+   "fhs": 0.669,
+   "para": 0.742
   },
   "1d": {
    "tb": 0.651,
-   "fhs": 0.868,
-   "para": 0.964
+   "fhs": 0.864,
+   "para": 0.958
   },
   "large": {
    "tb": 0.974,
    "fhs": 0.541,
-   "para": 0.301
+   "para": 0.452
   },
   "mid": {
-   "tb": 0.444,
-   "fhs": 0.492,
-   "para": 0.551
+   "tb": 0.5,
+   "fhs": 0.553,
+   "para": 0.625
   },
   "small": {
    "tb": 0.682,
    "fhs": 0.738,
-   "para": 0.808
+   "para": 0.79
   },
   "micro": {
    "tb": 0.547,
    "fhs": 0.779,
-   "para": 0.901
+   "para": 0.882
   }
  },
  "duels": {
   "textbookVsParachute": {
    "tb": {
-    "policies": 10737,
-    "premiums": 81.04,
-    "claims": 48.56,
-    "pnl": 32.49,
-    "lossRatio": 0.599
+    "policies": 10330,
+    "premiums": 83.17,
+    "claims": 51.27,
+    "pnl": 31.89,
+    "lossRatio": 0.617
    },
    "para": {
-    "policies": 4932,
-    "premiums": 101.4,
-    "claims": 83.75,
-    "pnl": 17.65,
-    "lossRatio": 0.826
+    "policies": 5043,
+    "premiums": 103.08,
+    "claims": 84.41,
+    "pnl": 18.68,
+    "lossRatio": 0.819
    }
   },
   "fhsVsParachute": {
    "fhs": {
-    "policies": 8963,
-    "premiums": 64.7,
-    "claims": 45.48,
-    "pnl": 19.22,
-    "lossRatio": 0.703
+    "policies": 8437,
+    "premiums": 67.29,
+    "claims": 49.24,
+    "pnl": 18.05,
+    "lossRatio": 0.732
    },
    "para": {
-    "policies": 6471,
-    "premiums": 124.45,
-    "claims": 82.07,
-    "pnl": 42.38,
-    "lossRatio": 0.659
+    "policies": 6604,
+    "premiums": 127.16,
+    "claims": 81.56,
+    "pnl": 45.6,
+    "lossRatio": 0.641
    }
   }
  },
@@ -755,63 +731,63 @@
  "calibrationPAny": [
   {
    "decile": 1,
-   "predicted": 0,
-   "actual": 0.0005,
-   "n": 3787
+   "predicted": 0.0001,
+   "actual": 0.0017,
+   "n": 3605
   },
   {
    "decile": 2,
-   "predicted": 0.0001,
-   "actual": 0.0013,
-   "n": 3788
+   "predicted": 0.0003,
+   "actual": 0.0003,
+   "n": 3606
   },
   {
    "decile": 3,
-   "predicted": 0.0008,
-   "actual": 0.0005,
-   "n": 3788
+   "predicted": 0.0013,
+   "actual": 0.0008,
+   "n": 3606
   },
   {
    "decile": 4,
-   "predicted": 0.0031,
-   "actual": 0.0045,
-   "n": 3788
+   "predicted": 0.0042,
+   "actual": 0.0064,
+   "n": 3605
   },
   {
    "decile": 5,
-   "predicted": 0.0077,
-   "actual": 0.0055,
-   "n": 3788
+   "predicted": 0.0095,
+   "actual": 0.0053,
+   "n": 3606
   },
   {
    "decile": 6,
-   "predicted": 0.0153,
-   "actual": 0.01,
-   "n": 3787
+   "predicted": 0.0178,
+   "actual": 0.0164,
+   "n": 3606
   },
   {
    "decile": 7,
-   "predicted": 0.0283,
-   "actual": 0.0232,
-   "n": 3788
+   "predicted": 0.032,
+   "actual": 0.0241,
+   "n": 3605
   },
   {
    "decile": 8,
-   "predicted": 0.053,
-   "actual": 0.0393,
-   "n": 3788
+   "predicted": 0.0586,
+   "actual": 0.0474,
+   "n": 3606
   },
   {
    "decile": 9,
-   "predicted": 0.1042,
-   "actual": 0.0834,
-   "n": 3788
+   "predicted": 0.1145,
+   "actual": 0.094,
+   "n": 3606
   },
   {
    "decile": 10,
-   "predicted": 0.2286,
-   "actual": 0.2157,
-   "n": 3788
+   "predicted": 0.2412,
+   "actual": 0.223,
+   "n": 3606
   }
  ],
  "calibrationPayout": {
@@ -819,186 +795,186 @@
    {
     "decile": 1,
     "predicted": 0,
-    "actual": 0,
-    "n": 3787
+    "actual": 0.00001,
+    "n": 3605
    },
    {
     "decile": 2,
     "predicted": 0,
-    "actual": 0.00001,
-    "n": 3788
+    "actual": 0.00068,
+    "n": 3606
    },
    {
     "decile": 3,
     "predicted": 0,
-    "actual": 0.00072,
-    "n": 3788
+    "actual": 0.00028,
+    "n": 3606
    },
    {
     "decile": 4,
     "predicted": 0,
-    "actual": 0.0002,
-    "n": 3788
+    "actual": 0.00014,
+    "n": 3605
    },
    {
     "decile": 5,
     "predicted": 0,
-    "actual": 0.00035,
-    "n": 3788
+    "actual": 0.00063,
+    "n": 3606
    },
    {
     "decile": 6,
-    "predicted": 0.00001,
-    "actual": 0.0005,
-    "n": 3787
+    "predicted": 0.00005,
+    "actual": 0.00081,
+    "n": 3606
    },
    {
     "decile": 7,
-    "predicted": 0.0002,
-    "actual": 0.00136,
-    "n": 3788
+    "predicted": 0.00036,
+    "actual": 0.00178,
+    "n": 3605
    },
    {
     "decile": 8,
-    "predicted": 0.00126,
-    "actual": 0.00262,
-    "n": 3788
+    "predicted": 0.00178,
+    "actual": 0.00294,
+    "n": 3606
    },
    {
     "decile": 9,
-    "predicted": 0.00692,
-    "actual": 0.00752,
-    "n": 3788
+    "predicted": 0.00819,
+    "actual": 0.00855,
+    "n": 3606
    },
    {
     "decile": 10,
-    "predicted": 0.05663,
-    "actual": 0.02325,
-    "n": 3788
+    "predicted": 0.05911,
+    "actual": 0.02367,
+    "n": 3606
    }
   ],
   "fhs": [
    {
     "decile": 1,
     "predicted": 0,
-    "actual": 0.00003,
-    "n": 3787
+    "actual": 0.00005,
+    "n": 3605
    },
    {
     "decile": 2,
     "predicted": 0,
-    "actual": 0.00002,
-    "n": 3788
+    "actual": 0.00008,
+    "n": 3606
    },
    {
     "decile": 3,
     "predicted": 0,
-    "actual": 0.00021,
-    "n": 3788
+    "actual": 0.00053,
+    "n": 3606
    },
    {
     "decile": 4,
     "predicted": 0,
-    "actual": 0.00036,
-    "n": 3788
+    "actual": 0.00066,
+    "n": 3605
    },
    {
     "decile": 5,
-    "predicted": 0,
-    "actual": 0.00153,
-    "n": 3788
+    "predicted": 0.00005,
+    "actual": 0.00122,
+    "n": 3606
    },
    {
     "decile": 6,
-    "predicted": 0.0002,
-    "actual": 0.00083,
-    "n": 3787
+    "predicted": 0.0004,
+    "actual": 0.00093,
+    "n": 3606
    },
    {
     "decile": 7,
-    "predicted": 0.00085,
-    "actual": 0.00104,
-    "n": 3788
+    "predicted": 0.00118,
+    "actual": 0.00163,
+    "n": 3605
    },
    {
     "decile": 8,
-    "predicted": 0.00252,
-    "actual": 0.00299,
-    "n": 3788
+    "predicted": 0.00311,
+    "actual": 0.00366,
+    "n": 3606
    },
    {
     "decile": 9,
-    "predicted": 0.0081,
-    "actual": 0.00832,
-    "n": 3788
+    "predicted": 0.00916,
+    "actual": 0.00909,
+    "n": 3606
    },
    {
     "decile": 10,
-    "predicted": 0.03924,
-    "actual": 0.02119,
-    "n": 3788
+    "predicted": 0.04066,
+    "actual": 0.02164,
+    "n": 3606
    }
   ],
   "parachute": [
    {
     "decile": 1,
-    "predicted": 0,
-    "actual": 0,
-    "n": 3787
+    "predicted": 0.00001,
+    "actual": 0.00014,
+    "n": 3605
    },
    {
     "decile": 2,
-    "predicted": 0.00002,
-    "actual": 0.00015,
-    "n": 3788
+    "predicted": 0.00004,
+    "actual": 0.00002,
+    "n": 3606
    },
    {
     "decile": 3,
-    "predicted": 0.00008,
-    "actual": 0.0001,
-    "n": 3788
+    "predicted": 0.00014,
+    "actual": 0.0003,
+    "n": 3606
    },
    {
     "decile": 4,
-    "predicted": 0.00028,
-    "actual": 0.00038,
-    "n": 3788
+    "predicted": 0.00037,
+    "actual": 0.00023,
+    "n": 3605
    },
    {
     "decile": 5,
-    "predicted": 0.0006,
-    "actual": 0.00024,
-    "n": 3788
+    "predicted": 0.0007,
+    "actual": 0.0007,
+    "n": 3606
    },
    {
     "decile": 6,
-    "predicted": 0.00117,
-    "actual": 0.00114,
-    "n": 3787
+    "predicted": 0.00128,
+    "actual": 0.00118,
+    "n": 3606
    },
    {
     "decile": 7,
-    "predicted": 0.00224,
-    "actual": 0.00138,
-    "n": 3788
+    "predicted": 0.00239,
+    "actual": 0.00159,
+    "n": 3605
    },
    {
     "decile": 8,
-    "predicted": 0.00434,
-    "actual": 0.00383,
-    "n": 3788
+    "predicted": 0.00471,
+    "actual": 0.0047,
+    "n": 3606
    },
    {
     "decile": 9,
-    "predicted": 0.00952,
-    "actual": 0.00898,
-    "n": 3788
+    "predicted": 0.01041,
+    "actual": 0.00952,
+    "n": 3606
    },
    {
     "decile": 10,
-    "predicted": 0.02766,
-    "actual": 0.0203,
-    "n": 3788
+    "predicted": 0.02916,
+    "actual": 0.02111,
+    "n": 3606
    }
   ]
  }

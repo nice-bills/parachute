@@ -6,7 +6,12 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "backtest": "tsx scripts/backtest.ts",
+    "setup:devnet": "tsx scripts/setup.ts",
+    "publish-index": "tsx scripts/publish-index.ts",
+    "smoke:devnet": "tsx scripts/devnet-smoke.ts",
+    "e2e:local": "tsx scripts/e2e.ts"
   },
   "dependencies": {
     "@coral-xyz/anchor": "^0.32.1",
