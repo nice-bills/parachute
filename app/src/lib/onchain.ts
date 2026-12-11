@@ -98,6 +98,14 @@ export function initializeIx(admin: PublicKey, usdcMint: PublicKey, oracle: Publ
   });
 }
 
+export function setOracleIx(admin: PublicKey, oracle: PublicKey) {
+  return new TransactionInstruction({
+    programId: PROGRAM_ID,
+    keys: [meta(admin, false, true), meta(configPda(), true)],
+    data: Buffer.from(concat(disc("set_oracle"), oracle.toBytes())),
+  });
+}
+
 export function depositIx(depositor: PublicKey, depositorUsdc: PublicKey, amount: bigint) {
   return new TransactionInstruction({
     programId: PROGRAM_ID,
