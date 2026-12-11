@@ -18,9 +18,21 @@
 // 3. Underwriting rules. Code, not judgement, sets the premium and refuses
 //    cover: above a 10% chance of paying the full limit there is no cover.
 
-export type Tenor = 1 | 7;
+/** Cover length in days. */
+export type Tenor = number;
+/** The lengths a buyer can pick. */
+export const TENORS = [1, 3, 7, 14, 30];
 
 export type Layer = { floorDrop: number; limitDrop: number };
+
+/** The buyer picks any whole-percent floor in this range. */
+export const FLOOR_MIN = 5;
+export const FLOOR_MAX = 40;
+/** The floor a buyer picks, with its limit: the cover pays from the floor down to the limit. */
+export const layerFor = (floorPct: number): Layer => ({
+  floorDrop: floorPct / 100,
+  limitDrop: Math.min(2 * floorPct + 20, 90) / 100,
+});
 
 export const LAYERS: Layer[] = [
   { floorDrop: 0.1, limitDrop: 0.4 },
@@ -108,8 +120,9 @@ export type SimResult = {
   windows: number;
 };
 
-/** Filtered historical simulation of h-day returns. `prices` are daily closes, oldest first. */
-export function simulate(prices: number[], tenor: Tenor, l: Layer, paths = 20000, seed = 7): SimResult {
+/** Simulated h-day simple returns from filtered historical simulation. `prices` are daily closes, oldest first. */
+export type SimReturns = { R: Float64Array; volNow: number; windows: number };
+export function simReturns(prices: number[], tenor: Tenor, paths = 20000, seed = 7): SimReturns {
   const r = logReturns(prices);
   const vol = ewmaVol(r);
   const n = r.length;
@@ -119,25 +132,39 @@ export function simulate(prices: number[], tenor: Tenor, l: Layer, paths = 20000
   const volNow = vol[n - 1] ?? 0.1;
   const h = tenor;
   const blocks = z.length - h + 1;
+  if (blocks <= 0) return { R: new Float64Array(0), volNow, windows: 0 };
   const rand = mulberry32(seed);
-  let sum = 0;
-  let any = 0;
-  let full = 0;
-  const sample: number[] = [];
-  const span = l.limitDrop - l.floorDrop;
-  if (blocks <= 0) return { expPayout: NaN, pAny: NaN, pFull: NaN, sample, volNow, windows: 0 };
+  const R = new Float64Array(paths);
   for (let p = 0; p < paths; p++) {
     const s = Math.floor(rand() * blocks);
     let lr = 0;
     for (let j = 0; j < h; j++) lr += z[s + j] * volNow;
-    const R = Math.exp(lr) - 1;
-    const f = payoutFraction(R, l);
+    R[p] = Math.exp(lr) - 1;
+  }
+  return { R, volNow, windows: Math.floor(n / h) };
+}
+
+/** Payout statistics of one layer over simulated returns. The same returns serve every floor. */
+export function simStats(sim: SimReturns, l: Layer): SimResult {
+  const { R, volNow, windows } = sim;
+  if (!R.length) return { expPayout: NaN, pAny: NaN, pFull: NaN, sample: [], volNow, windows: 0 };
+  const span = l.limitDrop - l.floorDrop;
+  let sum = 0;
+  let any = 0;
+  let full = 0;
+  for (let p = 0; p < R.length; p++) {
+    const f = payoutFraction(R[p], l);
     sum += f;
     if (f > 0) any++;
     if (f >= span - 1e-9) full++;
-    if (p < 2000) sample.push(R);
   }
-  return { expPayout: sum / paths, pAny: any / paths, pFull: full / paths, sample, volNow, windows: Math.floor(n / h) };
+  const n = R.length;
+  return { expPayout: sum / n, pAny: any / n, pFull: full / n, sample: Array.from(R.subarray(0, 2000)), volNow, windows };
+}
+
+/** Filtered historical simulation of h-day returns, priced for one layer. */
+export function simulate(prices: number[], tenor: Tenor, l: Layer, paths = 20000, seed = 7): SimResult {
+  return simStats(simReturns(prices, tenor, paths, seed), l);
 }
 
 /** Plain lognormal price for the same layer, for comparison ("textbook" pricing). */
@@ -194,6 +221,8 @@ export type QuoteInput = {
   tier: Tier;
   priors?: Priors | null;
   volume24hUsd?: number;
+  /** simulated returns for this tenor, shared by every floor of one token */
+  sim?: SimReturns;
 };
 
 export type QuoteOutput = {
@@ -211,20 +240,51 @@ export type QuoteOutput = {
   sample: number[];
 };
 
+/**
+ * Peer-group payout for a layer. Priors are built for the 10%, 20% and 30% floors at
+ * 1 and 7 days; a floor between two of them reads a straight line between the two.
+ * Other lengths and floors outside that range have no peer, so they are priced on the
+ * token's own history alone.
+ */
+export function peerFor(stats: PeerStats | undefined, tenor: Tenor, layer: Layer) {
+  if (!stats) return undefined;
+  const at = (f: number) => {
+    const key = layerKey(tenor, layerFor(f));
+    const e = stats.expPayout[key];
+    return Number.isFinite(e) ? { expPayout: e, pAny: stats.pAny[key], pFull: stats.pFull[key] } : null;
+  };
+  const f = Math.round(layer.floorDrop * 100);
+  const lo = Math.floor(f / 10) * 10;
+  const a = at(lo);
+  if (lo === f) return a ? { ...a, tokens: stats.tokens } : undefined;
+  const b = at(lo + 10);
+  if (!a || !b) return undefined;
+  const w = (f - lo) / 10;
+  const mix = (x: number, y: number) => x + (y - x) * w;
+  return { expPayout: mix(a.expPayout, b.expPayout), pAny: mix(a.pAny, b.pAny), pFull: mix(a.pFull, b.pFull), tokens: stats.tokens };
+}
+
 export function quote(inp: QuoteInput): QuoteOutput {
   const { prices, tenor, layer, tier, priors } = inp;
-  const sim = simulate(prices, tenor, layer);
+  const sim = inp.sim ? simStats(inp.sim, layer) : simulate(prices, tenor, layer);
   const textbook = lognormalPrice(prices, tenor, layer);
-  const key = layerKey(tenor, layer);
-  const peerStats = priors?.tiers?.[tier];
-  const peer = peerStats
-    ? {
-        expPayout: peerStats.expPayout[key],
-        pAny: peerStats.pAny[key],
-        pFull: peerStats.pFull[key],
-        tokens: peerStats.tokens,
-      }
-    : undefined;
+  const stats = priors?.tiers?.[tier];
+  let peer = peerFor(stats, tenor, layer);
+  // Floors outside 10-30% take the peer payout at the nearest of those floors, scaled by
+  // how the token's own payout changes from there, so the price doesn't jump at 10% or 30%.
+  const f = Math.round(layer.floorDrop * 100);
+  const anchor = f < 10 ? 10 : f > 30 ? 30 : null;
+  const pa = !peer && anchor ? peerFor(stats, tenor, layerFor(anchor)) : undefined;
+  if (pa && anchor) {
+    const own = inp.sim ? simStats(inp.sim, layerFor(anchor)) : simulate(prices, tenor, layerFor(anchor));
+    const scale = (x: number, y: number) => (y > 0 ? x / y : 1);
+    peer = {
+      expPayout: pa.expPayout * scale(sim.expPayout, own.expPayout),
+      pAny: Math.min(1, pa.pAny * scale(sim.pAny, own.pAny)),
+      pFull: Math.min(1, pa.pFull * scale(sim.pFull, own.pFull)),
+      tokens: pa.tokens,
+    };
+  }
   const k = priors?.k?.[String(tenor)] ?? 12;
   const n = sim.windows;
   const z = peer && Number.isFinite(peer.expPayout) ? n / (n + k) : 1;
@@ -272,5 +332,5 @@ export function twap(points: [number, number][], from: number, to: number): numb
   return dt > 0 ? area / dt : pts[pts.length - 1][1];
 }
 
-/** Settlement window: the last 6 hours before a 1-day expiry, the last 24 hours before a 7-day one. */
-export const settleWindowMs = (tenor: Tenor) => (tenor === 1 ? 6 : 24) * 3_600_000;
+/** Settlement window: the last 6 hours before a 1-day expiry, the last 24 hours before a longer one. */
+export const settleWindowMs = (tenor: Tenor) => (tenor <= 1 ? 6 : 24) * 3_600_000;

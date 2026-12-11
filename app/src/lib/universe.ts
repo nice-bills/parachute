@@ -42,9 +42,9 @@ export const tradesWeekdaysOnly = (coinId: string) => {
 };
 
 /** Why a stock or real-world asset can't be covered right now, or null if it can. */
-export function weekdayRule(coinId: string, tenor: 1 | 7, now = new Date()): string | null {
+export function weekdayRule(coinId: string, tenor: number, now = new Date()): string | null {
   if (!tradesWeekdaysOnly(coinId)) return null;
-  if (tenor === 1) return "Stocks and real-world assets get 7-day cover only, so every policy ends on a trading day.";
+  if (tenor % 7 !== 0) return "Stocks and real-world assets get 7 or 14-day cover, so every policy ends on a trading day.";
   const d = now.getUTCDay();
   if (d === 0 || d === 6) return "Stocks and real-world assets can be covered on weekdays only, so the policy ends on a trading day.";
   return null;

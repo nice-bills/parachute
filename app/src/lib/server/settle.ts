@@ -19,7 +19,7 @@ export async function settlePolicy(key: PublicKey) {
 
   const ref = await coinByMint(p.coveredMint.toBase58());
   if (!ref) throw new Error("CoinGecko no longer lists this token.");
-  const tenor = (Number(p.expiry - p.start) >= 3 * 86_400 ? 7 : 1) as Tenor;
+  const tenor: Tenor = Math.max(1, Math.round(Number(p.expiry - p.start) / 86_400));
   const from = expiryMs - settleWindowMs(tenor);
   const pts = await rangePrices(ref.id, Math.floor(from / 1000) - 3600, Math.floor(expiryMs / 1000) + 60);
   const avg = twap(pts, from, expiryMs);

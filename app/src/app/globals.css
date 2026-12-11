@@ -125,3 +125,40 @@ body {
     display: none !important;
   }
 }
+
+/* The floor slider: a thick track and a big thumb that's easy to catch with a thumb. */
+.floor-range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 44px;
+  background: transparent;
+  touch-action: none;
+}
+.floor-range::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(to right, var(--color-accent), rgb(229 86 15 / 0.15));
+}
+.floor-range::-moz-range-track {
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(to right, var(--color-accent), rgb(229 86 15 / 0.15));
+}
+.floor-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 28px;
+  height: 28px;
+  margin-top: -11px;
+  border-radius: 999px;
+  background: var(--color-surface);
+  border: 2px solid var(--color-accent);
+  box-shadow: 0 2px 8px rgb(29 27 24 / 0.18);
+}
+.floor-range::-moz-range-thumb {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: var(--color-surface);
+  border: 2px solid var(--color-accent);
+  box-shadow: 0 2px 8px rgb(29 27 24 / 0.18);
+}

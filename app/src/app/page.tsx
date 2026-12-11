@@ -11,33 +11,34 @@ import { policyPda } from "@/lib/onchain";
 import { replay } from "@/lib/replay";
 import { walletHoldings, fmtAmount } from "@/lib/holdings";
 import { discounted, Streak, STREAK } from "@/lib/streak";
+import { FLOOR_MAX, FLOOR_MIN, TENORS } from "@/lib/pricing";
 
 type Q = {
   ok: boolean; reason?: string; rate: number; expPayout: number; pAny: number; pFull: number; z: number;
   token: { expPayout: number; pAny: number; windows: number; volNow: number };
   peer?: { expPayout: number; pAny: number; tokens: number };
   textbook: { expPayout: number; pAny: number };
-  maxCoverUsd: number | null; tenor: 1 | 7; layer: number; floorDrop: number; limitDrop: number;
+  maxCoverUsd: number | null; tenor: number; floorPct: number; floorDrop: number; limitDrop: number;
 };
 type Data = {
   coin: { id: string; symbol: string; name: string; image: string; mint: string | null; price: number; marketCap: number; volume24h: number; change24h: number | null };
-  tier: string; days: number; history: [number, number][]; quotes: Q[]; plan: string; at: string; group: string | null; error?: string;
+  tier: string; days: number; history: [number, number][]; grid: Q[]; plan: string; at: string; group: string | null; error?: string;
 };
 
 const PICKS: [string, string][] = [["bonk", "BONK"], ["dogwifcoin", "WIF"], ["solana", "SOL"], ["nvidia-xstock", "NVDAx"], ["tether-gold-tokens", "Gold"]];
-const FLOORS = [0.1, 0.2, 0.3];
+const lengthWord = (t: number) => (t === 1 ? "1 day" : `${t} days`);
 
 /** The caption printed under a blank, like a field label on a paper form. */
 function Cap({ children }: { children: string }) {
   return (
-    <span aria-hidden="true" className="pointer-events-none absolute left-1/2 top-[calc(100%-0.2em)] -translate-x-1/2 whitespace-nowrap font-sans text-[11px] font-normal leading-none tracking-normal text-ink-3 md:text-xs">
+    <span aria-hidden="true" className="pointer-events-none absolute left-1/2 top-[calc(100%+4px)] -translate-x-1/2 whitespace-nowrap font-sans text-[11px] font-normal leading-none tracking-normal text-ink-3 md:text-xs">
       {children}
     </span>
   );
 }
 
 const BLANK =
-  "relative mx-0.5 inline rounded-t-md border-b-[1.5px] border-ink/70 px-1 text-accent-ink transition-[background-color,border-color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:border-accent hover:bg-accent/[0.08]";
+  "relative inline rounded-t-md border-b-[1.5px] border-ink/70 px-0.5 text-accent-ink transition-[background-color,border-color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:border-accent hover:bg-accent/[0.08]";
 
 /** A blank in the sentence: a word you can change, underlined like a form field. */
 function Blank({ cap, children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { cap: string }) {
@@ -53,8 +54,9 @@ export default function Home() {
   const [data, setData] = useState<Data | null>(null);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const [tenor, setTenor] = useState<1 | 7>(7);
-  const [layer, setLayer] = useState(0);
+  const [tenor, setTenor] = useState(7);
+  const [floorPct, setFloorPct] = useState(10);
+  const [panel, setPanel] = useState<null | "length" | "floor">(null);
   const [cover, setCover] = useState(1000);
   const [coverText, setCoverText] = useState("1,000");
   const [picker, setPicker] = useState(false);
@@ -76,7 +78,7 @@ export default function Home() {
       const r = (await fetch(`/api/token?q=${encodeURIComponent(q)}`).then((r) => r.json())) as Data;
       if (r.error) throw new Error(r.error);
       setData(r);
-      if (r.group === "stock" || r.group === "rwa") setTenor(7);
+      if ((r.group === "stock" || r.group === "rwa")) setTenor((t) => (t % 7 === 0 && t <= 14 ? t : 7));
     } catch (e) {
       setErr((e as Error).message);
     } finally {
@@ -93,9 +95,9 @@ export default function Home() {
     // Explore and shared links open the page with the sentence filled in: /?token=bonk&days=7&floor=10&cover=1000
     const p = new URLSearchParams(window.location.search);
     const days = p.get("days");
-    if (days === "1" || days === "7") setTenor(Number(days) as 1 | 7);
-    const f = FLOORS.indexOf(Number(p.get("floor")) / 100);
-    if (f >= 0) setLayer(f);
+    if (TENORS.includes(Number(days))) setTenor(Number(days));
+    const f = Number(p.get("floor"));
+    if (Number.isInteger(f) && f >= FLOOR_MIN && f <= FLOOR_MAX) setFloorPct(f);
     const c = Number(p.get("cover"));
     if (c >= 1 && c <= 100_000) setAmount(c);
     if (p.get("token")) touched.current = true;
@@ -134,8 +136,14 @@ export default function Home() {
   }, []);
   useEffect(() => loadStreak(publicKey), [publicKey, loadStreak]);
 
-  const rows = useMemo(() => data?.quotes.filter((q) => q.tenor === tenor) ?? [], [data, tenor]);
-  const sel = rows.find((q) => q.layer === layer);
+  const rows = useMemo(() => data?.grid.filter((q) => q.tenor === tenor) ?? [], [data, tenor]);
+  const sel = rows.find((q) => q.floorPct === floorPct);
+  // The price table shows the usual floors plus the one picked.
+  const shown = useMemo(
+    () => rows.filter((q) => [10, 20, 30, floorPct].includes(q.floorPct)),
+    [rows, floorPct],
+  );
+  const lengths = data?.group === "stock" || data?.group === "rwa" ? TENORS.filter((t) => t % 7 === 0) : TENORS;
   const sym = data?.coin.symbol.toUpperCase() ?? "";
   const floorPx = data && sel ? data.coin.price * (1 - sel.floorDrop) : 0;
   const ends = new Date((data ? Date.parse(data.at) : 0) + tenor * 86_400_000).toLocaleDateString("en", { month: "short", day: "numeric" });
@@ -145,7 +153,7 @@ export default function Home() {
   );
   const price = sel ? discounted(sel.rate, cover, streak) : 0;
   const saved = sel ? cover * sel.rate - price : 0;
-  const handleLabel = sel ? `−${Math.round(sel.floorDrop * 100)}% · ${sel.ok ? fmtUsd(price) : "no cover"}` : "";
+  const handleLabel = sel ? `−${floorPct}% · ${sel.ok ? fmtUsd(price) : "no cover"}` : "";
   const weekdayOnly = data?.group === "stock" || data?.group === "rwa";
 
   function edit() {
@@ -160,7 +168,7 @@ export default function Home() {
     try {
       const sq = (await fetch("/api/quote", {
         method: "POST",
-        body: JSON.stringify({ coin: data.coin.id, tenor, layer, coverUsd: cover, buyer: publicKey.toBase58() }),
+        body: JSON.stringify({ coin: data.coin.id, tenor, floorPct, coverUsd: cover, buyer: publicKey.toBase58() }),
       }).then((r) => r.json())) as SignedQuote & { error?: string };
       if (sq.error) throw new Error(sq.error);
       setBusy("Approve the purchase in your wallet…");
@@ -179,10 +187,13 @@ export default function Home() {
     <div className="space-y-8 pb-28 lg:pb-0">
       <section className="space-y-4">
         {fromWallet && <p className="text-sm text-good">{fromWallet}</p>}
-        <h1 className="max-w-5xl font-display text-[34px] font-normal leading-[1.6] tracking-[-0.015em] text-ink md:text-[56px] md:leading-[1.5]">
+        <h1 className="max-w-5xl font-display text-[30px] font-normal leading-[1.7] tracking-[-0.015em] text-ink md:text-[54px] md:leading-[1.55]">
           Protect{" "}
           <span className={`${BLANK} inline-block focus-within:border-accent focus-within:bg-accent/[0.08]`}>
-          $<input
+          $<span className="inline-grid">
+          {/* An invisible copy of the number sizes the box to exactly what's typed. */}
+          <span aria-hidden="true" className="invisible col-start-1 row-start-1 whitespace-pre num">{coverText || "0"}</span>
+          <input
             aria-label="Amount to protect in US dollars"
             inputMode="numeric"
             value={coverText}
@@ -193,9 +204,9 @@ export default function Home() {
               setCoverText(t ? n.toLocaleString("en-US") : "");
               if (n >= 1) setCover(n);
             }}
-            style={{ width: `${Math.max(coverText.length, 2) + 0.3}ch` }}
-            className="inline bg-transparent text-accent-ink outline-none num focus-visible:outline-none"
+            className="col-start-1 row-start-1 w-full min-w-0 bg-transparent p-0 text-accent-ink outline-none num focus-visible:outline-none"
           />
+          </span>
           <Cap>amount</Cap>
           </span>{" "}
           of{" "}
@@ -204,6 +215,7 @@ export default function Home() {
             aria-label="Change token"
             onClick={() => {
               setPicker((v) => !v);
+              setPanel(null);
               setQuery("");
             }}
           >
@@ -213,23 +225,27 @@ export default function Home() {
           <Blank
             cap="length"
             aria-label="Change length"
+            aria-expanded={panel === "length"}
             onClick={() => {
               edit();
-              setTenor(tenor === 7 ? 1 : 7);
+              setPicker(false);
+              setPanel(panel === "length" ? null : "length");
             }}
           >
-            {tenor === 7 ? "7 days" : "1 day"}
+            {lengthWord(tenor)}
           </Blank>
           . If it falls more than{" "}
           <Blank
             cap="floor"
             aria-label="Change floor"
+            aria-expanded={panel === "floor"}
             onClick={() => {
               edit();
-              setLayer((layer + 1) % 3);
+              setPicker(false);
+              setPanel(panel === "floor" ? null : "floor");
             }}
           >
-            {Math.round(FLOORS[layer] * 100)}%
+            {floorPct}%
           </Blank>
           , I get paid.
         </h1>
@@ -274,7 +290,51 @@ export default function Home() {
             </div>
           </div>
         )}
-        {!picker && <p className="pt-2 text-sm text-ink-3">Tap any underlined word to change it, or drag the floor on the chart.</p>}
+        {panel === "length" && (
+          <div className="card max-w-xl space-y-3">
+            <p className="text-sm text-ink-2">How long should the cover last?</p>
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Length">
+              {lengths.map((t) => (
+                <button
+                  key={t}
+                  aria-pressed={tenor === t}
+                  onClick={() => {
+                    setTenor(t);
+                    setPanel(null);
+                  }}
+                  className={`min-h-11 rounded-full px-4 text-sm num transition-colors ${
+                    tenor === t ? "bg-ink text-paper" : "border border-line-strong text-ink-2 hover:border-ink/30 hover:text-ink"
+                  }`}
+                >
+                  {lengthWord(t)}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        {panel === "floor" && (
+          <div className="card max-w-xl space-y-4">
+            <div className="flex items-baseline justify-between gap-4">
+              <p className="text-sm text-ink-2">Pays once {sym || "the token"} falls more than</p>
+              <span className="font-display text-3xl text-accent-ink num">{floorPct}%</span>
+            </div>
+            <input
+              type="range"
+              aria-label="Floor"
+              min={FLOOR_MIN}
+              max={FLOOR_MAX}
+              step={1}
+              value={floorPct}
+              onChange={(e) => setFloorPct(Number(e.target.value))}
+              className="floor-range w-full"
+            />
+            <div className="flex justify-between text-xs text-ink-3 num">
+              <span>−{FLOOR_MIN}%, pays more often, costs more</span>
+              <span>−{FLOOR_MAX}%</span>
+            </div>
+          </div>
+        )}
+        {!picker && !panel && <p className="pt-2 text-sm text-ink-3">Tap any underlined word to change it, or drag the floor on the chart.</p>}
       </section>
 
       {err && <div className="rounded-lg border border-bad/25 bg-bad/[0.06] px-4 py-3 text-sm text-bad">{err}</div>}
@@ -288,11 +348,12 @@ export default function Home() {
                 history={data.history}
                 price={data.coin.price}
                 tenor={tenor}
-                floors={rows.map((q) => q.floorDrop)}
-                layer={layer}
-                onLayer={(i) => {
+                floorPct={floorPct}
+                min={FLOOR_MIN}
+                max={FLOOR_MAX}
+                onFloor={(f) => {
                   edit();
-                  setLayer(i);
+                  setFloorPct(f);
                 }}
                 label={handleLabel}
                 windows={past?.windows ?? []}
@@ -378,7 +439,7 @@ export default function Home() {
           )}
           {weekdayOnly && (
             <p className="text-xs text-ink-3">
-              {data.coin.name} tracks an asset that trades on weekdays, so it gets 7-day cover only, bought on a weekday, and is priced on its own history.
+              {data.coin.name} tracks an asset that trades on weekdays, so it gets 7 or 14-day cover, bought on a weekday, and is priced on its own history.
             </p>
           )}
 
@@ -386,7 +447,7 @@ export default function Home() {
             <More label="How this price was made">
               <div className="grid gap-8 md:grid-cols-2 text-sm">
                 <div className="space-y-3">
-                  <h3 className="font-medium text-ink">All three floors, {tenor === 1 ? "1 day" : "7 days"}</h3>
+                  <h3 className="font-medium text-ink">Floors for {lengthWord(tenor)}</h3>
                   <table className="w-full num">
                     <thead className="text-xs text-ink-3">
                       <tr>
@@ -397,8 +458,8 @@ export default function Home() {
                       </tr>
                     </thead>
                     <tbody>
-                      {rows.map((q) => (
-                        <tr key={q.layer} className="border-t border-line">
+                      {shown.map((q) => (
+                        <tr key={q.floorPct} className={`border-t border-line ${q.floorPct === floorPct ? "text-accent-ink" : ""}`}>
                           <td className="py-2">
                             −{Math.round(q.floorDrop * 100)}% to −{Math.round(q.limitDrop * 100)}%
                           </td>
@@ -430,7 +491,7 @@ export default function Home() {
                   </div>
                   <p className="text-xs text-ink-3">
                     {data.coin.name}: {data.tier} cap, {data.days} days of CoinGecko history. It settles on the average price over
-                    the last {tenor === 1 ? "6" : "24"} hours, so one trade at the last minute can&apos;t decide it.
+                    the last {tenor <= 1 ? "6" : "24"} hours, so one trade at the last minute can&apos;t decide it.
                   </p>
                 </div>
               </div>

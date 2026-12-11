@@ -5,17 +5,19 @@ import { priceToU128, quoteMessage, Quote, USDC_DECIMALS } from "../onchain";
 import { walletStreak } from "./streak";
 import { discounted } from "../streak";
 
-export type QuoteRequest = { coin: string; tenor: 1 | 7; layer: number; coverUsd: number; buyer: string };
+export type QuoteRequest = { coin: string; tenor: number; floorPct?: number; layer?: number; coverUsd: number; buyer: string };
 
 // Price a policy on the server from fresh CoinGecko data and sign it. The caller
-// chooses only the token, tenor, layer and cover; every number in the quote is ours.
+// chooses only the token, length, floor and cover; every number in the quote is ours.
+// `layer` (0, 1, 2 for the 10%, 20%, 30% floors) is still accepted from Blinks.
 export async function signQuote(body: QuoteRequest) {
   const buyer = new PublicKey(body.buyer);
   const coverUsd = Number(body.coverUsd);
   if (!(coverUsd >= 1 && coverUsd <= 100_000)) throw new Error("Cover must be between $1 and $100,000.");
   const t = await quotesFor(body.coin);
-  const q = t.quotes.find((x) => x.tenor === Number(body.tenor) && x.layer === Number(body.layer));
-  if (!q) throw new Error("Unknown tenor or layer.");
+  const floorPct = body.floorPct !== undefined ? Number(body.floorPct) : [10, 20, 30][Number(body.layer)];
+  const q = t.grid.find((x) => x.tenor === Number(body.tenor) && x.floorPct === floorPct);
+  if (!q) throw new Error("Pick a length and a floor that Parachute offers.");
   if (!q.ok) throw new Error(q.reason ?? "No cover for this token.");
   if (q.maxCoverUsd !== null && coverUsd > q.maxCoverUsd)
     throw new Error(`Cover for ${t.coin.symbol} is capped at $${Math.floor(q.maxCoverUsd).toLocaleString()}, set by its trading volume.`);

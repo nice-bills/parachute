@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { installCache } from "./cache";
 import { coinByMint, coinDetail, dailyPrices, search, CoinDetail, CG_PLAN } from "../coingecko";
-import { LAYERS, Priors, quote, Tenor, tierFor, QuoteOutput } from "../pricing";
+import { FLOOR_MAX, FLOOR_MIN, LAYERS, Priors, quote, simReturns, Tenor, TENORS, tierFor, QuoteOutput, layerFor } from "../pricing";
 import { tradesWeekdaysOnly, weekdayRule, groupOf } from "../universe";
 
 installCache();
@@ -38,12 +38,18 @@ export async function resolveCoin(q: string): Promise<CoinDetail> {
   }
 }
 
+/** One price on the grid of lengths and floors a buyer can pick. */
+export type GridQuote = Omit<QuoteOutput, "sample"> & { tenor: Tenor; floorPct: number; floorDrop: number; limitDrop: number };
+
 export type TokenQuotes = {
   coin: CoinDetail;
   tier: string;
   days: number;
   history: [number, number][];
+  /** the 10%, 20% and 30% floors at 1 and 7 days (Explore, Blinks, the onchain index) */
   quotes: (QuoteOutput & { tenor: Tenor; layer: number; floorDrop: number; limitDrop: number })[];
+  /** every length in TENORS and every whole-percent floor from FLOOR_MIN to FLOOR_MAX */
+  grid: GridQuote[];
   plan: string;
   at: string;
   group: string | null;
@@ -56,17 +62,25 @@ export async function quotesFor(q: string): Promise<TokenQuotes> {
   const tier = tierFor(coin.marketCap);
   // Stocks and real-world assets don't behave like crypto peers, so they are priced on their own history.
   const weekdays = tradesWeekdaysOnly(coin.id);
-  const quotes = [];
-  for (const tenor of [1, 7] as Tenor[]) {
+  const pri = weekdays ? null : loadPriors();
+  const quotes: TokenQuotes["quotes"] = [];
+  const grid: GridQuote[] = [];
+  for (const tenor of TENORS) {
     const rule = weekdayRule(coin.id, tenor);
-    for (const [i, l] of LAYERS.entries()) {
-      const out = quote({ prices, tenor, layer: l, tier, priors: weekdays ? null : loadPriors(), volume24hUsd: coin.volume24h });
+    // One simulation per length; every floor reads the same simulated returns.
+    const sim = simReturns(prices, tenor);
+    for (let f = FLOOR_MIN; f <= FLOOR_MAX; f++) {
+      const l = layerFor(f);
+      const out = quote({ prices, tenor, layer: l, tier, priors: pri, volume24hUsd: coin.volume24h, sim });
       if (rule && out.ok) Object.assign(out, { ok: false, reason: rule });
-      quotes.push({ ...out, sample: out.sample.slice(0, 400), tenor, layer: i, ...l });
+      const { sample, ...rest } = out;
+      grid.push({ ...rest, tenor, floorPct: f, ...l });
+      const i = LAYERS.findIndex((x) => x.floorDrop === l.floorDrop && x.limitDrop === l.limitDrop);
+      if (i >= 0 && (tenor === 1 || tenor === 7)) quotes.push({ ...out, sample: sample.slice(0, 400), tenor, layer: i, ...l });
     }
   }
   return {
-    coin, tier, days: prices.length, history: hist, quotes, plan: CG_PLAN, at: new Date().toISOString(),
+    coin, tier, days: prices.length, history: hist, quotes, grid, plan: CG_PLAN, at: new Date().toISOString(),
     group: groupOf(coin.id) ?? (weekdays ? "stock" : null),
   };
 }

@@ -11,7 +11,7 @@ const newsreader = Newsreader({ variable: "--font-newsreader", subsets: ["latin"
 export const metadata: Metadata = {
   title: "Parachute: a price floor for any Solana token",
   description:
-    "Buy a 1-day or 7-day price floor for any Solana token, priced from CoinGecko history and paid from an onchain vault.",
+    "Buy a price floor from 1 to 30 days on any Solana token, priced from CoinGecko history and paid from an onchain vault.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
