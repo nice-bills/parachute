@@ -1,0 +1,26 @@
+# Render Blueprint for the Parachute web app (Solana devnet).
+# Secrets are marked sync: false; paste them in Render's dashboard, never in this file.
+services:
+  - type: web
+    name: parachute
+    runtime: node
+    plan: free
+    rootDir: app
+    buildCommand: npm ci && npm run build
+    startCommand: npm run start
+    healthCheckPath: /api/vault
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NEXT_TELEMETRY_DISABLED
+        value: "1"
+      - key: NEXT_PUBLIC_RPC_URL
+        value: https://api.devnet.solana.com
+      - key: NEXT_PUBLIC_PROGRAM_ID
+        value: 4YkSwpGscvPzYvd7ghuKXaEc6tqg7K9y8MKfX5sKtSNP
+      - key: NEXT_PUBLIC_USDC_MINT
+        value: izygPxKQoRD3HCoJew5pxfxheBMkdW656815NCHiFaD
+      - key: COINGECKO_API_KEY
+        sync: false
+      - key: ORACLE_SECRET_KEY
+        sync: false
