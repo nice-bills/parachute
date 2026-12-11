@@ -93,7 +93,9 @@ export default function FloorChart({ history, price, tenor, floorPct, min, max, 
   }
 
   const selY = g.y(price * (1 - floorPct / 100));
-  const guides = [10, 20, 30].filter((f) => f >= min && f <= max && f !== floorPct);
+  // Leave out guide lines the floor handle would sit on top of.
+  const guides = [10, 20, 30].filter((f) => f >= min && f <= max && f !== floorPct && Math.abs(g.y(price * (1 - f / 100)) - selY) > 26);
+  const [pctPart, pricePart] = label.split(" · ");
   const zoneX = g.histW;
   const nowY = g.y(price);
   const hp = hover !== null ? pts[hover] : null;
@@ -174,15 +176,18 @@ export default function FloorChart({ history, price, tenor, floorPct, min, max, 
             if (["ArrowDown", "ArrowRight", "PageDown"].includes(e.key)) onFloor(Math.min(floorPct + step, max));
             if (["ArrowUp", "ArrowLeft", "PageUp"].includes(e.key)) onFloor(Math.max(floorPct - step, min));
           }}
-          className={`absolute flex h-11 cursor-grab items-center gap-2 whitespace-nowrap rounded-full bg-ink px-4 text-sm font-semibold text-white shadow-[0_4px_14px_rgb(13_15_20/0.3)] num outline-none focus-visible:ring-2 focus-visible:ring-accent active:cursor-grabbing ${
+          className={`absolute flex h-8 -translate-x-1/2 cursor-grab items-center gap-1.5 whitespace-nowrap rounded-full bg-ink px-3 text-[13px] font-semibold text-white md:h-10 md:px-4 md:text-sm shadow-[0_4px_14px_rgb(13_15_20/0.3)] num outline-none focus-visible:ring-2 focus-visible:ring-accent active:cursor-grabbing ${
             dragging ? "scale-105" : "transition-[top,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]"
           }`}
-          style={{ top: selY - 22, right: 8, touchAction: "none" }}
+          // Small and centred in the cover zone, so it never covers the price history. The whole
+          // zone takes the drag, so the chip doesn't need to be a big target itself.
+          style={{ top: selY - (w >= 768 ? 20 : 16), left: zoneX + (w - zoneX) / 2, touchAction: "none" }}
         >
           <svg width="10" height="14" viewBox="0 0 10 12" aria-hidden="true">
             <path d="M5 1 L9 5 H1 Z M5 11 L1 7 H9 Z" fill="currentColor" />
           </svg>
-          {label}
+          <span>{pctPart}</span>
+          {pricePart && <span className="hidden md:inline">· {pricePart}</span>}
         </div>
       </div>
     </div>

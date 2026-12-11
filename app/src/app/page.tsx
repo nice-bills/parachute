@@ -222,7 +222,7 @@ export default function Home() {
         {fromWallet && <p className="text-sm text-good">{fromWallet}</p>}
         <h1 className="max-w-5xl text-[26px] font-bold leading-[1.6] tracking-[-0.025em] text-ink sm:text-[32px] md:text-[48px] md:leading-[1.75]">
           Protect{" "}
-          <span className={`${BLANK} focus-within:bg-accent/[0.16]`}>
+          <span className={`${BLANK} cursor-text focus-within:bg-accent/[0.16] focus-within:shadow-[inset_0_0_0_2px_rgb(47_91_255/0.55)]`}>
           $<span className="inline-grid">
           {/* An invisible copy of the number sizes the box to exactly what's typed. */}
           <span aria-hidden="true" className="invisible col-start-1 row-start-1 whitespace-pre num">{coverText || "0"}</span>
@@ -230,6 +230,13 @@ export default function Home() {
             size={1}
             aria-label="Amount to protect in US dollars"
             inputMode="numeric"
+            enterKeyHint="done"
+            // Tapping the amount selects all of it, so typing replaces it.
+            onFocus={(e) => {
+              const el = e.currentTarget;
+              requestAnimationFrame(() => el.setSelectionRange(0, el.value.length));
+            }}
+            onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
             value={coverText}
             onChange={(e) => {
               edit();

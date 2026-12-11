@@ -34,7 +34,8 @@ const RET = "pcw";
 const RETURN_PARAMS = [RET, "nonce", "data", "errorCode", "errorMessage", "phantom_encryption_public_key", "solflare_encryption_public_key"];
 
 type Session = { publicKey: string; session: string; walletKey: string; dappSecret: string };
-export type ReturnedTx = { wallet: string; signature?: string; error?: string; label?: string; at: number };
+// `signed` is the wallet-signed transaction (base58); the page sends it to Solana itself.
+export type ReturnedTx = { wallet: string; signature?: string; signed?: string; error?: string; label?: string; at: number };
 
 const store = {
   get<T>(k: string): T | null {
@@ -101,6 +102,15 @@ function encrypt(payload: unknown, shared: Uint8Array) {
   return { nonce: bs58.encode(nonce), payload: bs58.encode(box) };
 }
 
+function firstSignature(bytes: Uint8Array) {
+  try {
+    return bs58.encode(VersionedTransaction.deserialize(bytes).signatures[0]);
+  } catch {
+    const sig = Transaction.from(bytes).signature;
+    return sig ? bs58.encode(sig) : undefined;
+  }
+}
+
 /** Read what a wallet sent back in the address, once, when the page loads. */
 let handledReturn = false;
 function handleReturn() {
@@ -132,7 +142,11 @@ function handleReturn() {
       const data = q.get("data");
       let out: ReturnedTx = { wallet: CFG[kind].name, label, at: Date.now() };
       if (err) out.error = err;
-      else if (s && nonce && data) out = { ...out, signature: decrypt(data, nonce, sharedSecret(s.walletKey, s.dappSecret)).signature };
+      else if (s && nonce && data) {
+        // signTransaction returns the signed transaction; its first signature is the transaction id.
+        const signed: string = decrypt(data, nonce, sharedSecret(s.walletKey, s.dappSecret)).transaction;
+        out = { ...out, signed, signature: firstSignature(bs58.decode(signed)) };
+      }
       else out.error = "The wallet sent nothing back.";
       store.set(RETURNED_TX_KEY, out);
     }
@@ -220,7 +234,9 @@ class DeeplinkWalletAdapter extends BaseWalletAdapter {
       }
       const shared = sharedSecret(s.walletKey, s.dappSecret);
       const { nonce, payload } = encrypt({ transaction: bs58.encode(bytes), session: s.session }, shared);
-      open(this.kind, "signAndSendTransaction", {
+      // Phantom no longer supports signAndSendTransaction by deeplink, so ask only for a signature;
+      // the page sends the signed transaction to Solana when the wallet brings you back.
+      open(this.kind, "signTransaction", {
         dapp_encryption_public_key: bs58.encode(nacl.box.keyPair.fromSecretKey(bs58.decode(s.dappSecret)).publicKey),
         nonce,
         redirect_link: returnLink(this.kind, "tx"),

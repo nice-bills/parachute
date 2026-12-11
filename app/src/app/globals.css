@@ -49,9 +49,12 @@ body {
 .text-bad {
   color: var(--color-bad);
 }
-:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
+/* In the base layer, so a control's own outline-none can switch it off. */
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
 }
 
 /* The floor slider: a thick track and a big thumb that's easy to catch with a thumb. */

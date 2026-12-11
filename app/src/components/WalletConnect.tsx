@@ -11,6 +11,13 @@ import { WalletReadyState, type WalletName } from "@solana/wallet-adapter-base";
 const SolanaMobileWalletAdapterWalletName = "Mobile Wallet Adapter";
 import { confirm, explorer } from "@/lib/client";
 import { RETURNED_TX_KEY, type ReturnedTx } from "@/lib/deeplinkWallet";
+import bs58 from "bs58";
+
+function explain(msg: string) {
+  if (/blockhash not found|block height exceeded/i.test(msg)) return "Solana turned it down because it took too long to approve. Please try again.";
+  if (/insufficient|0x1\b/i.test(msg)) return "Solana turned it down: the wallet doesn't have enough devnet SOL or test USDC.";
+  return `Solana turned it down: ${msg.split("\n")[0].slice(0, 140)}`;
+}
 
 const Ctx = createContext<{ open: () => void }>({ open: () => {} });
 export const useConnectSheet = () => useContext(Ctx);
@@ -143,17 +150,32 @@ function PhoneReturnNotice() {
     localStorage.removeItem(RETURNED_TX_KEY);
     if (!v || Date.now() - v.at > 10 * 60_000) return;
     setR(v);
-    if (v.signature) confirm(connection, v.signature, 90_000).then(() => setState("done"), () => setState("failed"));
-    else setState("failed");
+    const ret = v;
+    (async () => {
+      if (ret.signed) {
+        try {
+          await connection.sendRawTransaction(bs58.decode(ret.signed), { skipPreflight: false, maxRetries: 5 });
+        } catch (e) {
+          // Sent twice (for example after a reload) is fine; anything else is the real reason it failed.
+          const msg = (e as Error).message || "";
+          if (!/already been processed/i.test(msg)) {
+            setR({ ...ret, signature: undefined, error: explain(msg) });
+            return;
+          }
+        }
+      }
+      if (!ret.signature) return setState("failed");
+      await confirm(connection, ret.signature, 90_000).then(() => setState("done"), () => setState("failed"));
+    })();
   }, [connection]);
   if (!r) return null;
   const what = r.label ?? "Your transaction";
   return (
-    <div className="fixed inset-x-3 bottom-3 z-40 mx-auto max-w-md rounded-xl border border-line bg-surface px-4 py-3 text-sm shadow-[0_16px_40px_-16px_rgb(13_15_20/0.3)]" role="status">
+    <div className="fixed inset-x-3 top-[calc(env(safe-area-inset-top)+0.75rem)] z-40 mx-auto max-w-md lg:bottom-3 lg:top-auto rounded-xl border border-line bg-surface px-4 py-3 text-sm shadow-[0_16px_40px_-16px_rgb(13_15_20/0.3)]" role="status">
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
           {r.error ? (
-            <p className="text-ink">{r.wallet} didn&apos;t send it: {r.error}</p>
+            <p className="text-ink">{r.error.startsWith("Solana") ? r.error : <>{r.wallet} didn&apos;t sign it: {r.error}</>}</p>
           ) : state === "checking" ? (
             <p className="text-ink">{r.wallet} sent it. Waiting for Solana to confirm…</p>
           ) : state === "done" ? (
