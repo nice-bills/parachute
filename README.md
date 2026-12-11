@@ -23,6 +23,9 @@ In CoinGecko's daily prices for the past year, **62 of 83 volatile Solana tokens
 - **You say it in one sentence and see it on a chart.** "Protect $1,000 of BONK for 7 days. If it falls more than 10%, I get paid." Drag the floor line on the price chart and the sentence and price follow; edit the sentence and the line moves.
 - **You see how often it would have paid.** The chart shades every past week this exact cover would have paid out ("13 of the last 52 weeks").
 - **You can compare across the long tail.** The Explore page ranks what a week of protection costs on 19 Solana tokens: majors, memecoins, tokenized stocks (xStocks) and tokenized gold.
+- **Clean covers get cheaper.** Each cover in a row that ends without a payout takes 5% off your next one, up to 15%. It's read from your own policies onchain, so there's no account to keep.
+- **You can earn the other side.** Deposit test USDC in the vault and you own a share of every premium that comes in and every payout that goes out. The Vault page shows your share, what it has earned since you joined and the yearly pace from the last 7 days. You can't withdraw money that backs cover already sold.
+- **Every week has a crash report.** The This week page shows which tokens fell more than 10%, 20% or 30% over the last 7 days, what a cover bought a week ago would have cost and paid, with a link to share. The same data is at `/api/report`.
 - **You can buy it from an X post.** A Solana Action (Blink) sells the same cover inside any Blink-aware client.
 - **Your payout doesn't depend on trusting a company.** The money sits in a Solana program. It pays only what the signed CoinGecko settlement price says, and it refuses any quote that wasn't signed exactly as sold.
 
@@ -81,8 +84,10 @@ CoinGecko is where every number in Parachute comes from. Remove it and there is 
 | Find a token by name or mint address | `/search`, `/coins/solana/contract/{mint}` | [`app/src/lib/coingecko.ts`](app/src/lib/coingecko.ts) (`search`, `coinByMint`), [`app/src/lib/server/market.ts`](app/src/lib/server/market.ts) |
 | Price, market cap and 24h volume (size tier, cover cap) | `/coins/{id}` | `coinDetail` in `coingecko.ts` |
 | A year of daily closes to price the floor | `/coins/{id}/market_chart?days=365&interval=daily` | `dailyPrices`, used by [`app/src/lib/pricing.ts`](app/src/lib/pricing.ts) |
-| Settlement: average price over the last 6 or 24 hours | `/coins/{id}/market_chart/range` | `rangePrices`, used by [`app/src/app/api/settle/route.ts`](app/src/app/api/settle/route.ts) |
+| Settlement: average price over the last 6 or 24 hours | `/coins/{id}/market_chart/range` | `rangePrices`, used by [`app/src/lib/server/settle.ts`](app/src/lib/server/settle.ts) |
 | Explore page: what a week of cover costs on 19 tokens, with a 52-week replay and a 30-day sparkline | `/coins/{id}`, `/coins/{id}/market_chart` | [`app/src/lib/server/explore.ts`](app/src/lib/server/explore.ts), [`app/scripts/build-explore.ts`](app/scripts/build-explore.ts) |
+| Weekly crash report: last week's fall, what cover cost a week ago (priced only on data before it) and what it would have paid | `/coins/{id}/market_chart` (via the Explore snapshot) | [`app/src/lib/server/explore.ts`](app/src/lib/server/explore.ts) (`lastWeek`), [`app/src/app/api/report/route.ts`](app/src/app/api/report/route.ts) |
+| No-claim discount: settle a wallet's ended covers before counting them | `/coins/{id}/market_chart/range` | [`app/src/lib/server/settle.ts`](app/src/lib/server/settle.ts), [`app/src/lib/server/streak.ts`](app/src/lib/server/streak.ts) |
 | Replay: which past weeks the chosen cover would have paid | `/coins/{id}/market_chart?days=365` | [`app/src/lib/replay.ts`](app/src/lib/replay.ts) |
 | Wallet start: value the connected wallet's tokens | `/coins/{id}` (via the Explore snapshot), matched by mint | [`app/src/app/api/holdings/route.ts`](app/src/app/api/holdings/route.ts) |
 | The 80-token backtest universe and peer priors | `/coins/markets?category=solana-meme-coins` and `solana-ecosystem` | [`app/scripts/backtest.ts`](app/scripts/backtest.ts) |
@@ -162,6 +167,8 @@ Then `npm run dev`, set your wallet to the local network, press **Get test USDC*
 ## Known limits
 
 - Devnet only, with test USDC. Nothing here is real money.
+- The no-claim discount counts only covers of $50 or more that ended in the last 30 days, and applies only up to the smallest cover in the streak, so a run of tiny covers can't buy a discount on a large one. Covers that ended but aren't settled yet are settled first.
+- Vault yield on devnet is tiny because only a few test covers have been sold. The figure is real, not a projection.
 - One price signer signs quotes and settlements. It's the trust point; a production version would use several signers or an onchain feed of the CoinGecko price.
 - The vault is one pool for every token, capped at 50% reserved. It doesn't yet limit total cover per token across many buyers, beyond the volume cap on each policy.
 - Wallet start reads the wallet's real (mainnet) holdings to fill in the sentence; buying still happens on devnet with test USDC. Explore covers a fixed list of 19 tokens; any other Solana token can still be searched on the home page.
