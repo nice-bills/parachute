@@ -20,15 +20,21 @@ In CoinGecko's daily prices for the past year, **62 of 83 volatile Solana tokens
 
 - **You keep the upside and cap the damage.** Pick a token, a length (1 or 7 days) and a floor (10%, 20% or 30% below today). If the price ends below the floor, you're paid the difference, up to a limit.
 - **You see a fair price, and why.** Every price is worked out from that token's own history on CoinGecko, blended with how similar tokens crashed, and shown next to the textbook price.
+- **You say it in one sentence and see it on a chart.** "Protect $1,000 of BONK for 7 days. If it falls more than 10%, I get paid." Drag the floor line on the price chart and the sentence and price follow; edit the sentence and the line moves.
+- **You see how often it would have paid.** The chart shades every past week this exact cover would have paid out ("13 of the last 52 weeks").
+- **You can compare across the long tail.** The Explore page ranks what a week of protection costs on 19 Solana tokens: majors, memecoins, tokenized stocks (xStocks) and tokenized gold.
+- **You can buy it from an X post.** A Solana Action (Blink) sells the same cover inside any Blink-aware client.
 - **Your payout doesn't depend on trusting a company.** The money sits in a Solana program. It pays only what the signed CoinGecko settlement price says, and it refuses any quote that wasn't signed exactly as sold.
 
 ## How it works
 
-1. Search any Solana token by name or by its mint address.
-2. Choose 1 day or 7 days, and one of three floors. You get a price in a second.
+1. Fill in the sentence: tap the token, the amount, the length or the floor. Connect a wallet and it fills in from your biggest holding. Or pick a token on Explore, or search any Solana token by name or mint address.
+2. Drag the floor line on the chart to 10%, 20% or 30% below today. You get a price in a second, and the past weeks it would have paid are shaded.
 3. Connect a wallet and buy. Your premium goes into the shared vault, and the vault sets aside your maximum payout.
 4. When the policy ends, press **Settle** on the policies page. The program uses the average CoinGecko price over the last 6 hours (1-day) or 24 hours (7-day) and pays you if it's below your floor.
 5. People who deposit into the vault earn the premiums, and carry the risk.
+
+**Stocks and gold:** xStocks and tokenized gold follow markets that close at weekends, so they get 7-day cover only, bought on a weekday (UTC), and every policy ends on a trading day. They're priced on their own history (crypto peers would mislead), and are listed only when they trade at least $1M a day on CoinGecko, so the settlement price is fair.
 
 **Example:** you cover $1,000 of BONK for 7 days with a floor 10% down and a limit 40% down. If BONK ends 25% down, you get $150. If it ends 50% down, you get the most this floor pays: $300.
 
@@ -76,6 +82,9 @@ CoinGecko is where every number in Parachute comes from. Remove it and there is 
 | Price, market cap and 24h volume (size tier, cover cap) | `/coins/{id}` | `coinDetail` in `coingecko.ts` |
 | A year of daily closes to price the floor | `/coins/{id}/market_chart?days=365&interval=daily` | `dailyPrices`, used by [`app/src/lib/pricing.ts`](app/src/lib/pricing.ts) |
 | Settlement: average price over the last 6 or 24 hours | `/coins/{id}/market_chart/range` | `rangePrices`, used by [`app/src/app/api/settle/route.ts`](app/src/app/api/settle/route.ts) |
+| Explore page: what a week of cover costs on 19 tokens, with a 52-week replay and a 30-day sparkline | `/coins/{id}`, `/coins/{id}/market_chart` | [`app/src/lib/server/explore.ts`](app/src/lib/server/explore.ts), [`app/scripts/build-explore.ts`](app/scripts/build-explore.ts) |
+| Replay: which past weeks the chosen cover would have paid | `/coins/{id}/market_chart?days=365` | [`app/src/lib/replay.ts`](app/src/lib/replay.ts) |
+| Wallet start: value the connected wallet's tokens | `/coins/{id}` (via the Explore snapshot), matched by mint | [`app/src/app/api/holdings/route.ts`](app/src/app/api/holdings/route.ts) |
 | The 80-token backtest universe and peer priors | `/coins/markets?category=solana-meme-coins` and `solana-ecosystem` | [`app/scripts/backtest.ts`](app/scripts/backtest.ts) |
 
 How a price is made ([`pricing.ts`](app/src/lib/pricing.ts)):
@@ -94,6 +103,7 @@ The Anchor program in [`lib.rs`](program/programs/parachute/src/lib.rs) holds th
 - **Vault:** `deposit` and `withdraw` issue and burn vault shares. Nobody can withdraw money that backs open policies.
 - **`buy_policy`:** accepts a quote only if the instruction before it is an ed25519 signature from the price signer over the exact quote bytes (buyer, token, cover, premium, floor, limit, start, expiry, valid-until). It checks the buyer signed, the quote hasn't expired and the vault won't go past 50% reserved, then takes the premium and reserves the maximum payout.
 - **`settle_policy`:** after expiry, takes a signed CoinGecko average price, computes the payout onchain and pays the owner. It can't run twice.
+- **Solana Actions (Blink):** [`/api/actions/cover`](app/src/app/api/actions/cover/route.ts) answers `GET` with the cover and its price, and `POST` with a ready-to-sign transaction (signed quote + ed25519 check + `buy_policy`, plus test USDC on devnet if the wallet has none). [`/actions.json`](app/src/app/actions.json/route.ts) maps it for Blink clients. Tested on devnet from a brand-new wallet.
 - **`publish_index`:** the price signer writes each token's current floor prices to an account at a fixed address (`["index", mint]`), so other Solana programs can read what protection costs. It's live for 10 tokens.
 
 ## Run it
@@ -144,6 +154,7 @@ Then `npm run dev`, set your wallet to the local network, press **Get test USDC*
 | Command | What it does |
 |---|---|
 | `npm run backtest` | Rebuilds `public/proof.json` and `public/priors.json` from CoinGecko (slow without a key). |
+| `npm run explore` | Rebuilds `public/explore.json`, the Explore page's snapshot (add `--fresh` to skip the cache). |
 | `npm run publish-index` | Publishes the protection index for 10 tokens (needs the oracle key). |
 | `cd program && cargo test` | Unit tests for the payout maths. |
 | `cd program && anchor build` | Rebuilds the program (Anchor 0.32.1). |
@@ -153,6 +164,7 @@ Then `npm run dev`, set your wallet to the local network, press **Get test USDC*
 - Devnet only, with test USDC. Nothing here is real money.
 - One price signer signs quotes and settlements. It's the trust point; a production version would use several signers or an onchain feed of the CoinGecko price.
 - The vault is one pool for every token, capped at 50% reserved. It doesn't yet limit total cover per token across many buyers, beyond the volume cap on each policy.
+- Wallet start reads the wallet's real (mainnet) holdings to fill in the sentence; buying still happens on devnet with test USDC. Explore covers a fixed list of 19 tokens; any other Solana token can still be searched on the home page.
 - The backtest misses delisted tokens, so real crash rates are likely higher than it shows.
 
 ## Layout
@@ -162,7 +174,8 @@ program/                 Anchor program (Rust) and the deployed binary
 app/src/lib/pricing.ts   pricing engine
 app/src/lib/coingecko.ts CoinGecko client
 app/src/lib/onchain.ts   instruction builders and account decoders
-app/src/app/             pages (/, /policies, /vault, /proof, /red-team) and API routes
+app/src/app/             pages (/, /explore, /policies, /vault, /proof, /red-team) and API routes, incl. the Blink
+app/src/lib/universe.ts  the Explore token list and the weekday rule for stocks and gold
 app/scripts/             setup, backtest, attack tests, index publisher
 ```
 
