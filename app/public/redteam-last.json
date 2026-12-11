@@ -1,0 +1,138 @@
+{
+ "program": "4YkSwpGscvPzYvd7ghuKXaEc6tqg7K9y8MKfX5sKtSNP",
+ "at": "2026-12-11T08:06:45.570Z",
+ "results": [
+  {
+   "name": "Pay a cent instead of the quoted premium",
+   "how": "Take a real signed quote and lower the premium to $0.01 before sending it.",
+   "expect": "BadSignature",
+   "got": "BadSignature",
+   "refused": true,
+   "logs": [
+    "Program log: Instruction: BuyPolicy",
+    "Program 11111111111111111111111111111111 invoke [2]",
+    "Program 11111111111111111111111111111111 success",
+    "Program log: AnchorError thrown in programs/parachute/src/lib.rs:366. Error Code: BadSignature. Error Number: 6006. Error Message: Signature does not cover this exact message.",
+    "Program 4YkSwpGscvPzYvd7ghuKXaEc6tqg7K9y8MKfX5sKtSNP consumed 16662 of 203000 compute units",
+    "Program 4YkSwpGscvPzYvd7ghuKXaEc6tqg7K9y8MKfX5sKtSNP failed: custom program error: 0x1776"
+   ]
+  },
+  {
+   "name": "Write your own quote",
+   "how": "Sign a quote with your own key instead of Parachute's price signer.",
+   "expect": "WrongOracle",
+   "got": "WrongOracle",
+   "refused": true,
+   "logs": [
+    "Program log: Instruction: BuyPolicy",
+    "Program 11111111111111111111111111111111 invoke [2]",
+    "Program 11111111111111111111111111111111 success",
+    "Program log: AnchorError thrown in programs/parachute/src/lib.rs:365. Error Code: WrongOracle. Error Number: 6007. Error Message: Signed by a key that is not the oracle.",
+    "Program 4YkSwpGscvPzYvd7ghuKXaEc6tqg7K9y8MKfX5sKtSNP consumed 16622 of 203000 compute units",
+    "Program 4YkSwpGscvPzYvd7ghuKXaEc6tqg7K9y8MKfX5sKtSNP failed: custom program error: 0x1777"
+   ]
+  },
+  {
+   "name": "Skip the signature check",
+   "how": "Send the purchase without the signature instruction in front of it.",
+   "expect": "MissingSignature",
+   "got": "MissingSignature",
+   "refused": true,
+   "logs": [
+    "Program log: Instruction: BuyPolicy",
+    "Program 11111111111111111111111111111111 invoke [2]",
+    "Program 11111111111111111111111111111111 success",
+    "Program log: AnchorError thrown in programs/parachute/src/lib.rs:351. Error Code: MissingSignature. Error Number: 6005. Error Message: No Ed25519 signature instruction before this one.",
+    "Program 4YkSwpGscvPzYvd7ghuKXaEc6tqg7K9y8MKfX5sKtSNP consumed 13098 of 200000 compute units",
+    "Program 4YkSwpGscvPzYvd7ghuKXaEc6tqg7K9y8MKfX5sKtSNP failed: custom program error: 0x1775"
+   ]
+  },
+  {
+   "name": "Use an old quote after the price moved",
+   "how": "Send a quote whose 90-second window has passed.",
+   "expect": "QuoteExpired",
+   "got": "QuoteExpired",
+   "refused": true,
+   "logs": [
+    "Program log: Instruction: BuyPolicy",
+    "Program 11111111111111111111111111111111 invoke [2]",
+    "Program 11111111111111111111111111111111 success",
+    "Program log: AnchorError thrown in programs/parachute/src/lib.rs:121. Error Code: QuoteExpired. Error Number: 6002. Error Message: Quote has expired; ask for a new one.",
+    "Program 4YkSwpGscvPzYvd7ghuKXaEc6tqg7K9y8MKfX5sKtSNP consumed 12870 of 203000 compute units",
+    "Program 4YkSwpGscvPzYvd7ghuKXaEc6tqg7K9y8MKfX5sKtSNP failed: custom program error: 0x1772"
+   ]
+  },
+  {
+   "name": "Buy more cover than the vault can pay",
+   "how": "Ask for $10 million of cover against a $50,000 vault.",
+   "expect": "VaultFull",
+   "got": "VaultFull",
+   "refused": true,
+   "logs": [
+    "Program log: Instruction: BuyPolicy",
+    "Program 11111111111111111111111111111111 invoke [2]",
+    "Program 11111111111111111111111111111111 success",
+    "Program log: AnchorError thrown in programs/parachute/src/lib.rs:140. Error Code: VaultFull. Error Number: 6008. Error Message: Vault cannot reserve this much cover.",
+    "Program 4YkSwpGscvPzYvd7ghuKXaEc6tqg7K9y8MKfX5sKtSNP consumed 14860 of 203000 compute units",
+    "Program 4YkSwpGscvPzYvd7ghuKXaEc6tqg7K9y8MKfX5sKtSNP failed: custom program error: 0x1778"
+   ]
+  },
+  {
+   "name": "Settle with a made-up crash price",
+   "how": "Sign a settlement price of almost zero with your own key.",
+   "expect": "NotExpired, then WrongOracle after expiry",
+   "got": "NotExpired",
+   "refused": true,
+   "logs": [
+    "Program 4YkSwpGscvPzYvd7ghuKXaEc6tqg7K9y8MKfX5sKtSNP invoke [1]",
+    "Program log: Instruction: SettlePolicy",
+    "Program log: AnchorError thrown in programs/parachute/src/lib.rs:197. Error Code: NotExpired. Error Number: 6011. Error Message: Policy has not expired yet.",
+    "Program 4YkSwpGscvPzYvd7ghuKXaEc6tqg7K9y8MKfX5sKtSNP consumed 8991 of 203000 compute units",
+    "Program 4YkSwpGscvPzYvd7ghuKXaEc6tqg7K9y8MKfX5sKtSNP failed: custom program error: 0x177b"
+   ]
+  },
+  {
+   "name": "Settle early, while the price is down",
+   "how": "Try to settle an open policy before it expires.",
+   "expect": "NotExpired",
+   "got": "NotExpired",
+   "refused": true,
+   "logs": [
+    "Program 4YkSwpGscvPzYvd7ghuKXaEc6tqg7K9y8MKfX5sKtSNP invoke [1]",
+    "Program log: Instruction: SettlePolicy",
+    "Program log: AnchorError thrown in programs/parachute/src/lib.rs:197. Error Code: NotExpired. Error Number: 6011. Error Message: Policy has not expired yet.",
+    "Program 4YkSwpGscvPzYvd7ghuKXaEc6tqg7K9y8MKfX5sKtSNP consumed 8991 of 203000 compute units",
+    "Program 4YkSwpGscvPzYvd7ghuKXaEc6tqg7K9y8MKfX5sKtSNP failed: custom program error: 0x177b"
+   ]
+  },
+  {
+   "name": "Pull all the money out of the vault",
+   "how": "As the biggest depositor, withdraw every share while cover is open.",
+   "expect": "CapitalLocked",
+   "got": "CapitalLocked",
+   "refused": true,
+   "logs": [
+    "Program 4YkSwpGscvPzYvd7ghuKXaEc6tqg7K9y8MKfX5sKtSNP invoke [1]",
+    "Program log: Instruction: Withdraw",
+    "Program log: AnchorError thrown in programs/parachute/src/lib.rs:97. Error Code: CapitalLocked. Error Number: 6009. Error Message: Capital is reserved for open policies.",
+    "Program 4YkSwpGscvPzYvd7ghuKXaEc6tqg7K9y8MKfX5sKtSNP consumed 8782 of 200000 compute units",
+    "Program 4YkSwpGscvPzYvd7ghuKXaEc6tqg7K9y8MKfX5sKtSNP failed: custom program error: 0x1779"
+   ]
+  },
+  {
+   "name": "Publish a fake protection index",
+   "how": "Write a near-zero insurance price for BONK so lenders over-lend.",
+   "expect": "WrongOracle",
+   "got": "WrongOracle",
+   "refused": true,
+   "logs": [
+    "Program log: Left:",
+    "Program log: 37Xdvt9eS2NKFnENPJHqjZWwjPiaoMYhiRquHTLthDGm",
+    "Program log: Right:",
+    "Program log: J44WJiAy8dmR2NJ3gHubsiJQ3Jx4Hw4HG4fV5ysaMzTD",
+    "Program 4YkSwpGscvPzYvd7ghuKXaEc6tqg7K9y8MKfX5sKtSNP consumed 11070 of 200000 compute units",
+    "Program 4YkSwpGscvPzYvd7ghuKXaEc6tqg7K9y8MKfX5sKtSNP failed: custom program error: 0x1777"
+   ]
+  }
+ ]
+}

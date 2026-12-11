@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { explorer } from "@/lib/client";
 
 type Attack = { name: string; how: string; expect: string; got: string; refused: boolean; logs: string[] };
-type R = { program: string; at: string; results: Attack[]; error?: string };
+type R = { program: string; at: string; results: Attack[]; error?: string; recorded?: boolean };
 
 export default function RedTeam() {
   const [r, setR] = useState<R | null>(null);
@@ -13,18 +13,25 @@ export default function RedTeam() {
   const [hours, setHours] = useState(1);
   const [tenor, setTenor] = useState<1 | 7>(1);
 
+  // Live run needs the price signer's key on the server. Without it, show the last
+  // recorded run (public/redteam-last.json), clearly marked as recorded.
+  async function load(): Promise<R> {
+    const live = (await fetch("/api/redteam").then((x) => x.json()).catch((e) => ({ error: String(e) }))) as R;
+    if (!live.error) return live;
+    const saved = (await fetch("/redteam-last.json").then((x) => x.json()).catch(() => null)) as R | null;
+    return saved ? { ...saved, recorded: true } : live;
+  }
   async function run() {
     setBusy(true);
     setR(null);
     try {
-      setR(await fetch("/api/redteam").then((x) => x.json()));
+      setR(await load());
     } finally {
       setBusy(false);
     }
   }
   useEffect(() => {
-    fetch("/api/redteam")
-      .then((x) => x.json())
+    load()
       .then(setR)
       .finally(() => setBusy(false));
   }, []);
@@ -56,6 +63,12 @@ export default function RedTeam() {
 
       {r && !r.error && (
         <section className="space-y-3">
+          {r.recorded && (
+            <p className="text-xs text-amber-300">
+              This server has no price signer key, so these are the results of the last live run on devnet. Run it with the key to
+              repeat the attacks live.
+            </p>
+          )}
           <div className="flex items-baseline justify-between">
             <h2 className="font-semibold text-white">
               {r.results.filter((a) => a.refused).length} of {r.results.length} refused
@@ -65,7 +78,8 @@ export default function RedTeam() {
               <a className="underline" href={explorer("address", r.program)} target="_blank" rel="noreferrer">
                 {r.program.slice(0, 6)}…
               </a>{" "}
-              · {new Date(r.at).toUTCString()}
+              · {r.recorded ? "recorded " : ""}
+              {new Date(r.at).toUTCString()}
             </p>
           </div>
           <div className="space-y-2">

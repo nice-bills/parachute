@@ -48,8 +48,8 @@ function CalChart({ title, rows, color }: { title: string; rows: Cal[]; color: s
               formatter={(v) => `${Number(v).toFixed(3)}%`}
               labelFormatter={(l) => `Decile ${l}`}
             />
-            <Bar dataKey="predicted" name="Charged for (no load)" fill={color} />
-            <Bar dataKey="actual" name="Actually paid out" fill={C.actual} />
+            <Bar dataKey="predicted" name="Charged for (no load)" fill={color} isAnimationActive={false} />
+            <Bar dataKey="actual" name="Actually paid out" fill={C.actual} isAnimationActive={false} />
           </BarChart>
         </ResponsiveContainer>
       </div>
@@ -103,9 +103,9 @@ export default function ProofPage() {
 
   const fair = ["all", "1d", "7d", "micro", "small", "mid", "large"].map((g) => ({
     group: GROUP_LABEL[g],
-    Textbook: p.fairPriceRatio[g].tb,
-    "Plain history": p.fairPriceRatio[g].fhs,
-    Parachute: p.fairPriceRatio[g].para,
+    tb: p.fairPriceRatio[g].tb,
+    fhs: p.fairPriceRatio[g].fhs,
+    para: p.fairPriceRatio[g].para,
   }));
   const tiers = p.tokens.reduce<Record<string, number>>((m, t) => ((m[t.tier] = (m[t.tier] ?? 0) + 1), m), {});
   const all = p.books.all;
@@ -173,9 +173,9 @@ export default function ProofPage() {
               <Tooltip contentStyle={{ background: "#0b1020", border: "1px solid #334155", fontSize: 12 }} formatter={(v) => Number(v).toFixed(2)} />
               <Legend wrapperStyle={{ fontSize: 12 }} />
               <ReferenceLine y={1} stroke="#e2e8f0" strokeDasharray="4 4" />
-              <Bar dataKey="Textbook" fill={C.tb} />
-              <Bar dataKey="Plain history" fill={C.fhs} />
-              <Bar dataKey="Parachute" fill={C.para} />
+              <Bar dataKey="tb" name="Textbook" fill={C.tb} isAnimationActive={false} />
+              <Bar dataKey="fhs" name="Plain history" fill={C.fhs} isAnimationActive={false} />
+              <Bar dataKey="para" name="Parachute" fill={C.para} isAnimationActive={false} />
             </BarChart>
           </ResponsiveContainer>
         </div>
