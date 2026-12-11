@@ -16,7 +16,7 @@ function Spark({ v }: { v: number[] }) {
   const up = v[v.length - 1] >= v[0];
   return (
     <svg width="80" height="24" aria-hidden="true" className="hidden sm:block">
-      <path d={d} fill="none" stroke={up ? "#94a3b8" : "#f97316"} strokeWidth={1.5} />
+      <path d={d} fill="none" stroke={up ? "#a1a1aa" : "#f97316"} strokeWidth={1.5} />
     </svg>
   );
 }
@@ -45,8 +45,8 @@ export default function ExplorePage() {
   return (
     <div className="space-y-8">
       <section className="space-y-3">
-        <h1 className="text-3xl font-semibold tracking-tight text-white md:text-5xl">What it costs to protect a week.</h1>
-        <p className="text-slate-400">7 days of cover on $1,000, for crypto, stocks and gold on Solana. Tap one to protect it.</p>
+        <h1 className="text-3xl font-medium tracking-tight text-white md:text-5xl">What it costs to protect a week</h1>
+        <p className="text-zinc-400">7 days of cover on $1,000, for crypto, stocks and gold on Solana. Tap one to protect it.</p>
         <div className="flex gap-2" role="group" aria-label="Pays if it falls more than">
           {FLOORS.map((f, i) => (
             <button
@@ -54,7 +54,7 @@ export default function ExplorePage() {
               onClick={() => setFloor(i)}
               aria-pressed={floor === i}
               className={`min-h-11 rounded-full px-4 text-sm num transition-colors ${
-                floor === i ? "bg-orange-500 text-white" : "border border-white/10 text-slate-300 hover:border-white/30"
+                floor === i ? "bg-orange-500 text-white" : "border border-white/10 text-zinc-300 hover:border-white/30"
               }`}
             >
               Falls {f}%
@@ -64,13 +64,13 @@ export default function ExplorePage() {
       </section>
 
       {err && <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-200">{err}</div>}
-      {!data && !err && <div className="text-sm text-slate-400">Loading prices…</div>}
+      {!data && !err && <div className="text-sm text-zinc-400">Loading prices…</div>}
 
       {groups.map((g) => (
         <section key={g.id} className="space-y-2">
           <div className="flex items-baseline justify-between gap-4">
-            <h2 className="text-lg font-semibold text-white">{g.name}</h2>
-            <span className="hidden text-xs text-slate-500 sm:block">{g.note}</span>
+            <h2 className="text-lg font-medium text-white">{g.name}</h2>
+            <span className="hidden text-xs text-zinc-500 sm:block">{g.note}</span>
           </div>
           <div className="card divide-y divide-white/5 p-0">
             {g.rows.map((r) => (
@@ -82,24 +82,24 @@ export default function ExplorePage() {
                 {r.image ? <img src={r.image} alt="" className="h-8 w-8 rounded-full" /> : <span className="h-8 w-8 rounded-full bg-white/10" />}
                 <div className="min-w-0 flex-1">
                   <div className="font-medium text-white">{r.symbol}</div>
-                  <div className="truncate text-xs text-slate-500">
+                  <div className="truncate text-xs text-zinc-500">
                     {r.name} · {fmtPrice(r.price)}
                   </div>
                 </div>
                 <Spark v={r.spark} />
                 <div className="w-28 text-right">
                   <div className="font-medium text-white num">{r.ok7[floor] ? fmtUsd(r.rate7[floor] * 1000) : "No cover"}</div>
-                  <div className="text-xs text-slate-500 num">{floor === 0 ? `paid ${r.paid} of ${r.weeks} wks` : `${Math.round(r.pAny7[floor] * 100)}% chance`}</div>
+                  <div className="text-xs text-zinc-500 num">{floor === 0 ? `paid ${r.paid} of ${r.weeks} wks` : `${Math.round(r.pAny7[floor] * 100)}% chance`}</div>
                 </div>
               </Link>
             ))}
           </div>
-          <p className="text-xs text-slate-500 sm:hidden">{g.note}</p>
+          <p className="text-xs text-zinc-500 sm:hidden">{g.note}</p>
         </section>
       ))}
 
       {data && (
-        <div className="space-y-2 text-xs text-slate-500">
+        <div className="space-y-2 text-xs text-zinc-500">
           <p>
             Priced {new Date(data.at).toLocaleString("en", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}. Only
             tokens with over $1M traded a day are listed, so the price they settle on is hard to push around

@@ -16,7 +16,6 @@ const LINKS = [
   ["/policies", "Policies"],
   ["/vault", "Vault"],
   ["/proof", "Proof"],
-  ["/red-team", "Try to cheat"],
 ] as const;
 
 export default function Nav() {
@@ -32,20 +31,22 @@ export default function Nav() {
   }
   const [menu, setMenu] = useState(false);
   return (
-    <header className="border-b border-white/10 bg-[#0b1020]/80 backdrop-blur sticky top-0 z-20">
+    <header className="border-b border-white/10 bg-[#0e0f12]/80 backdrop-blur sticky top-0 z-20">
       <div className="mx-auto max-w-6xl px-4 md:px-5 h-16 flex items-center gap-3 md:gap-6">
-        <Link href="/" className="flex items-center gap-2 font-semibold tracking-tight text-white whitespace-nowrap">
-          <span className="text-2xl leading-none">🪂</span> Parachute
-          <span className="ml-1 hidden sm:inline rounded bg-orange-500/15 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wider text-orange-300">
-            devnet
-          </span>
+        <Link href="/" className="flex items-center gap-2 font-medium text-white whitespace-nowrap">
+          <svg aria-hidden width="20" height="20" viewBox="0 0 20 20" fill="none" className="text-orange-500">
+            <path d="M2 9a8 6 0 0 1 16 0Z" fill="currentColor" />
+            <path d="M2.5 9 10 17l7.5-8M10 9v8" stroke="currentColor" strokeWidth="1.25" strokeLinejoin="round" />
+          </svg>
+          Parachute
+          <span className="ml-1 hidden sm:inline text-xs font-normal text-zinc-500">Devnet</span>
         </Link>
         <nav className="hidden md:flex gap-1 text-sm">
           {LINKS.map(([href, label]) => (
             <Link
               key={href}
               href={href}
-              className={`whitespace-nowrap rounded-md px-3 py-1.5 ${path === href ? "bg-white/10 text-white" : "text-slate-400 hover:text-white"}`}
+              className={`whitespace-nowrap rounded-md px-3 py-1.5 ${path === href ? "bg-white/10 text-white" : "text-zinc-400 hover:text-white"}`}
             >
               {label}
             </Link>
@@ -54,7 +55,7 @@ export default function Nav() {
         <div className="ml-auto flex items-center gap-2 md:gap-3">
           <button
             onClick={faucet}
-            className="hidden md:block whitespace-nowrap text-xs rounded-md border border-white/15 px-3 py-2 text-slate-300 hover:bg-white/5"
+            className="hidden md:block whitespace-nowrap text-xs rounded-md border border-white/15 px-3 py-2 text-zinc-300 hover:bg-white/5"
           >
             Get test USDC
           </button>
@@ -63,7 +64,7 @@ export default function Nav() {
             onClick={() => setMenu(!menu)}
             aria-label={menu ? "Close menu" : "Open menu"}
             aria-expanded={menu}
-            className="md:hidden flex h-[38px] w-[38px] items-center justify-center rounded-lg border border-white/15 text-slate-200"
+            className="md:hidden flex h-10 w-10 items-center justify-center rounded-lg border border-white/15 text-zinc-200"
           >
             {menu ? (
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -85,7 +86,7 @@ export default function Nav() {
               key={href}
               href={href}
               onClick={() => setMenu(false)}
-              className={`block rounded-md px-3 py-2.5 ${path === href ? "bg-white/10 text-white" : "text-slate-300"}`}
+              className={`block rounded-md px-3 py-2.5 ${path === href ? "bg-white/10 text-white" : "text-zinc-300"}`}
             >
               {label}
             </Link>
@@ -95,7 +96,7 @@ export default function Nav() {
               faucet();
               setMenu(false);
             }}
-            className="mt-2 w-full rounded-md border border-white/15 px-3 py-2.5 text-left text-slate-300"
+            className="mt-2 w-full rounded-md border border-white/15 px-3 py-2.5 text-left text-zinc-300"
           >
             Get test USDC
           </button>

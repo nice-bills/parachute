@@ -167,7 +167,7 @@ export default function Home() {
     <div className="space-y-8 pb-28 lg:pb-0">
       <section className="space-y-4">
         {fromWallet && <p className="text-sm text-emerald-300">{fromWallet}</p>}
-        <h1 className="max-w-4xl text-3xl font-semibold leading-snug tracking-tight text-white md:text-5xl md:leading-tight">
+        <h1 className="max-w-4xl text-3xl font-medium leading-snug tracking-tight text-white md:text-5xl md:leading-tight">
           Protect $
           <input
             aria-label="Amount to protect in US dollars"
@@ -232,7 +232,7 @@ export default function Home() {
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Name, symbol or mint address"
-                className="flex-1 rounded-xl border border-white/15 bg-[#0b1020] px-4 py-3 text-base outline-none focus:border-orange-400"
+                className="flex-1 rounded-xl border border-white/15 bg-[#0e0f12] px-4 py-3 text-base outline-none focus:border-orange-400"
               />
               <button className="rounded-xl bg-orange-500 px-5 text-sm font-medium text-white hover:bg-orange-400">Use</button>
             </form>
@@ -245,7 +245,7 @@ export default function Home() {
                     setPicker(false);
                     load(id);
                   }}
-                  className="min-h-11 rounded-full border border-white/10 px-4 text-sm text-slate-300 hover:border-white/30 hover:text-white"
+                  className="min-h-11 rounded-full border border-white/10 px-4 text-sm text-zinc-300 hover:border-white/30 hover:text-white"
                 >
                   {label}
                 </button>
@@ -256,11 +256,11 @@ export default function Home() {
             </div>
           </div>
         )}
-        {!picker && <p className="text-sm text-slate-500">Tap an orange word to change it.</p>}
+        {!picker && <p className="text-sm text-zinc-500">Tap an orange word to change it.</p>}
       </section>
 
       {err && <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-200">{err}</div>}
-      {loading && !data && <div className="text-sm text-slate-400">Reading a year of prices from CoinGecko…</div>}
+      {loading && !data && <div className="text-sm text-zinc-400">Reading a year of prices from CoinGecko…</div>}
 
       {data && sel && (
         <>
@@ -281,7 +281,7 @@ export default function Home() {
                 symbol={sym}
               />
               {past && past.total > 0 && (
-                <p className="text-sm text-slate-300">
+                <p className="text-sm text-zinc-300">
                   <span className="mr-2 inline-block h-2.5 w-2.5 rounded-sm bg-orange-500/50 align-middle" aria-hidden="true" />
                   This cover would have paid in <span className="font-medium text-white num">{past.paid}</span> of the last{" "}
                   {past.total} {past.unit}s
@@ -297,26 +297,26 @@ export default function Home() {
               <Attribution what="Prices" />
             </div>
 
-            <div className="fixed inset-x-0 bottom-0 z-10 border-t border-white/10 bg-[#111833]/95 px-5 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-4 backdrop-blur lg:static lg:rounded-2xl lg:border lg:p-6">
+            <div className="fixed inset-x-0 bottom-0 z-10 border-t border-white/10 bg-[#16181d]/95 px-5 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-4 backdrop-blur lg:static lg:rounded-2xl lg:border lg:p-6">
               {!sel.ok ? (
                 <div className="text-sm text-amber-200">{sel.reason}</div>
               ) : (
                 <div className="flex items-center gap-4 lg:block lg:space-y-5">
                   <div className="min-w-0 flex-1">
-                    <div className="text-xs text-slate-400">You pay, once</div>
+                    <div className="text-xs text-zinc-400">You pay, once</div>
                     <div className="flex items-baseline gap-2">
-                      <span className="text-2xl font-semibold text-white num lg:text-5xl">{fmtUsd(price)}</span>
-                      {saved >= 0.01 && <s className="text-sm text-slate-500 num">{fmtUsd(cover * sel.rate)}</s>}
+                      <span className="text-2xl font-medium text-white num lg:text-5xl">{fmtUsd(price)}</span>
+                      {saved >= 0.01 && <s className="text-sm text-zinc-500 num">{fmtUsd(cover * sel.rate)}</s>}
                     </div>
                     {saved >= 0.01 && streak && (
                       <p className="text-xs text-emerald-300 lg:text-sm">
                         {Math.round(streak.discount * 100)}% no-claim discount: your last {streak.streak} {streak.streak === 1 ? "cover" : "covers"} ended without a payout.
                       </p>
                     )}
-                    <p className="mt-1 hidden text-sm text-slate-300 lg:block">
+                    <p className="mt-1 hidden text-sm text-zinc-300 lg:block">
                       Get up to {fmtUsd(cover * (sel.limitDrop - sel.floorDrop), 0)} back if {sym} ends below {fmtPrice(floorPx)} on {ends}.
                     </p>
-                    <p className="truncate text-xs text-slate-400 lg:hidden">
+                    <p className="truncate text-xs text-zinc-400 lg:hidden">
                       Up to {fmtUsd(cover * (sel.limitDrop - sel.floorDrop), 0)} back on {ends}
                     </p>
                   </div>
@@ -330,9 +330,9 @@ export default function Home() {
                   >
                     {publicKey ? "Buy protection" : "Connect to buy"}
                   </button>
-                  {busy && <div className="hidden text-xs text-slate-400 lg:block">{busy}</div>}
+                  {busy && <div className="hidden text-xs text-zinc-400 lg:block">{busy}</div>}
                   {!(saved >= 0.01) && (
-                    <p className="hidden text-xs text-slate-500 lg:block">
+                    <p className="hidden text-xs text-zinc-500 lg:block">
                       Each cover that ends without a payout takes {STREAK.perCover * 100}% off your next one, up to {STREAK.max * 100}%.
                     </p>
                   )}
@@ -350,7 +350,7 @@ export default function Home() {
           </div>
           {(busy || done) && (
             <div className="text-sm lg:hidden">
-              {busy && <span className="text-slate-400">{busy}</span>}
+              {busy && <span className="text-zinc-400">{busy}</span>}
               {done && (
                 <a className="text-emerald-300 underline" href={explorer("address", done.policy)} target="_blank" rel="noreferrer">
                   You&apos;re covered. See your policy on Solana
@@ -359,7 +359,7 @@ export default function Home() {
             </div>
           )}
           {weekdayOnly && (
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-zinc-500">
               {data.coin.name} tracks an asset that trades on weekdays, so it gets 7-day cover only, bought on a weekday, and is priced on its own history.
             </p>
           )}
@@ -370,7 +370,7 @@ export default function Home() {
                 <div className="space-y-3">
                   <h3 className="font-medium text-white">All three floors, {tenor === 1 ? "1 day" : "7 days"}</h3>
                   <table className="w-full num">
-                    <thead className="text-xs text-slate-500">
+                    <thead className="text-xs text-zinc-500">
                       <tr>
                         <th className="text-left font-normal pb-2">Floor</th>
                         <th className="text-right font-normal pb-2">Per $1,000</th>
@@ -385,13 +385,13 @@ export default function Home() {
                             −{Math.round(q.floorDrop * 100)}% to −{Math.round(q.limitDrop * 100)}%
                           </td>
                           <td className="text-right">{q.ok ? fmtUsd(q.rate * 1000) : "refused"}</td>
-                          <td className="text-right text-slate-500">{fmtUsd(Math.max(q.textbook.expPayout * 1.3, 0.002) * 1000)}</td>
+                          <td className="text-right text-zinc-500">{fmtUsd(Math.max(q.textbook.expPayout * 1.3, 0.002) * 1000)}</td>
                           <td className="text-right">{pct(q.pAny)}</td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-zinc-500">
                     Each floor pays the fall below it, down to the second number. Textbook: the bell-curve model most option
                     calculators use, with the same margin.
                   </p>
@@ -399,18 +399,18 @@ export default function Home() {
                 <div className="space-y-3">
                   <h3 className="font-medium text-white">The selected floor</h3>
                   <div className="grid grid-cols-2 gap-y-1.5 num">
-                    <span className="text-slate-400">{data.coin.symbol.toUpperCase()}&apos;s own history</span>
+                    <span className="text-zinc-400">{data.coin.symbol.toUpperCase()}&apos;s own history</span>
                     <span className="text-right">{pct(sel.token.expPayout, 2)} expected payout</span>
-                    <span className="text-slate-400">Similar-size tokens{sel.peer ? ` (${sel.peer.tokens})` : ""}</span>
+                    <span className="text-zinc-400">Similar-size tokens{sel.peer ? ` (${sel.peer.tokens})` : ""}</span>
                     <span className="text-right">{sel.peer ? `${pct(sel.peer.expPayout, 2)} expected payout` : "none yet"}</span>
-                    <span className="text-slate-400">Weight on its own history</span>
+                    <span className="text-zinc-400">Weight on its own history</span>
                     <span className="text-right">{pct(sel.z, 0)}</span>
-                    <span className="text-slate-400">Blended, plus 30% margin</span>
+                    <span className="text-zinc-400">Blended, plus 30% margin</span>
                     <span className="text-right">{pct(sel.rate, 2)} of cover</span>
-                    <span className="text-slate-400">Chance of a full payout</span>
+                    <span className="text-zinc-400">Chance of a full payout</span>
                     <span className="text-right">{pct(sel.pFull, 1)}</span>
                   </div>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-zinc-500">
                     {data.coin.name}: {data.tier} cap, {data.days} days of CoinGecko history. It settles on the average price over
                     the last {tenor === 1 ? "6" : "24"} hours, so one trade at the last minute can&apos;t decide it.
                   </p>

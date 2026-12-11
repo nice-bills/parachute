@@ -67,18 +67,18 @@ export default function Policies() {
     ) : p.status === "Paid out" ? (
       <span className="text-emerald-300">Paid {fmtUsd(p.payout)}</span>
     ) : p.status === "Open" ? (
-      <span className="text-slate-400">{left(p.expiry, now)}</span>
+      <span className="text-zinc-400">{left(p.expiry, now)}</span>
     ) : (
-      <span className="text-slate-500">Ended, no payout</span>
+      <span className="text-zinc-500">Ended, no payout</span>
     );
   return (
     <div className="space-y-8">
       <div className="flex items-end justify-between gap-4">
         <div className="space-y-2">
-          <h1 className="text-3xl font-semibold tracking-tight text-white">Policies</h1>
-          <p className="text-slate-400">Every policy sold, read live from Solana.</p>
+          <h1 className="text-3xl font-medium tracking-tight text-white">Policies</h1>
+          <p className="text-zinc-400">Every policy sold, read live from Solana.</p>
         </div>
-        <div className="flex items-center gap-4 text-sm text-slate-400">
+        <div className="flex items-center gap-4 text-sm text-zinc-400">
           {publicKey && (
             <label className="flex items-center gap-2">
               <input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} /> Only mine
@@ -92,7 +92,7 @@ export default function Policies() {
       {msg && <div className="rounded-lg bg-white/5 px-4 py-3 text-sm">{msg}</div>}
       <div className="card overflow-x-auto p-0">
         <table className="w-full text-sm num">
-          <thead className="text-xs text-slate-500 text-left">
+          <thead className="text-xs text-zinc-500 text-left">
             <tr className="border-b border-white/10">
               <th className="p-4 font-normal">Token</th>
               <th className="p-4 font-normal text-right">Protected</th>
@@ -110,7 +110,7 @@ export default function Policies() {
                   <a className="text-white hover:underline" href={explorer("address", p.address)} target="_blank" rel="noreferrer">
                     {names[p.mint] ?? short(p.mint)}
                   </a>
-                  <span className="ml-2 text-xs text-slate-500">{Math.round((p.expiry - p.start) / 86400)}-day</span>
+                  <span className="ml-2 text-xs text-zinc-500">{Math.round((p.expiry - p.start) / 86400)}-day</span>
                 </td>
                 <td className="p-4 text-right">{fmtUsd(p.cover, 0)}</td>
                 {full && <td className="p-4 text-right">{fmtUsd(p.premium)}</td>}
@@ -122,7 +122,7 @@ export default function Policies() {
             ))}
             {!list.length && (
               <tr>
-                <td colSpan={full ? 7 : 3} className="p-8 text-center text-slate-500">
+                <td colSpan={full ? 7 : 3} className="p-8 text-center text-zinc-500">
                   No policies yet.
                 </td>
               </tr>
@@ -130,7 +130,7 @@ export default function Policies() {
           </tbody>
         </table>
       </div>
-      <p className="text-xs text-slate-500">
+      <p className="text-xs text-zinc-500">
         Anyone can settle a policy once it ends. It settles on the average CoinGecko price over its last hours, and the program
         checks the signed price before it pays.
       </p>

@@ -16,13 +16,13 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
-      <body className="min-h-full flex flex-col bg-[#0b1020] text-slate-200">
+      <body className="min-h-full flex flex-col bg-[#0e0f12] text-zinc-200">
         <Providers>
           <Nav />
           <main className="flex-1 mx-auto w-full max-w-6xl px-5 py-8">{children}</main>
-          <footer className="border-t border-white/10 py-6 text-center text-xs text-slate-500">
+          <footer className="border-t border-white/10 py-6 text-center text-xs text-zinc-500">
             Data by{" "}
-            <a className="underline hover:text-slate-300" href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">
+            <a className="underline hover:text-zinc-300" href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">
               CoinGecko API
             </a>{" "}
             · Solana devnet · test USDC has no value

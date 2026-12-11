@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import {
   BarChart,
@@ -42,7 +43,7 @@ type Proof = {
   calibrationPayout: { textbook: Cal[]; fhs: Cal[]; parachute: Cal[] };
 };
 
-const C = { tb: "#64748b", fhs: "#38bdf8", para: "#f97316", actual: "#e2e8f0" };
+const C = { tb: "#71717a", fhs: "#a1a1aa", para: "#f97316", actual: "#e4e4e7" };
 const GROUP_LABEL: Record<string, string> = {
   all: "All",
   "1d": "1-day",
@@ -70,8 +71,8 @@ function CalChart({
   }));
   return (
     <div className="card">
-      <h3 className="text-sm font-semibold text-white mb-1">{title}</h3>
-      <p className="text-[11px] text-slate-400 mb-3">
+      <h3 className="text-sm font-medium text-white mb-1">{title}</h3>
+      <p className="text-[11px] text-zinc-400 mb-3">
         Expected payout per $1 of cover, by riskiness decile
       </p>
       <div className="h-48">
@@ -80,13 +81,13 @@ function CalChart({
             data={data}
             margin={{ left: -12, right: 4, top: 4, bottom: 0 }}
           >
-            <CartesianGrid stroke="#1e293b" vertical={false} />
-            <XAxis dataKey="decile" tick={{ fill: "#94a3b8", fontSize: 11 }} />
-            <YAxis tick={{ fill: "#94a3b8", fontSize: 11 }} unit="%" />
+            <CartesianGrid stroke="#27272a" vertical={false} />
+            <XAxis dataKey="decile" tick={{ fill: "#a1a1aa", fontSize: 11 }} />
+            <YAxis tick={{ fill: "#a1a1aa", fontSize: 11 }} unit="%" />
             <Tooltip
               contentStyle={{
-                background: "#0b1020",
-                border: "1px solid #334155",
+                background: "#0e0f12",
+                border: "1px solid #3f3f46",
                 fontSize: 12,
               }}
               formatter={(v) => `${Number(v).toFixed(3)}%`}
@@ -140,9 +141,9 @@ function DuelCard({
   );
   return (
     <div className="card">
-      <h3 className="text-sm font-semibold text-white mb-2">{title}</h3>
-      <table className="w-full text-xs text-slate-300">
-        <thead className="text-slate-500">
+      <h3 className="text-sm font-medium text-white mb-2">{title}</h3>
+      <table className="w-full text-xs text-zinc-300">
+        <thead className="text-zinc-500">
           <tr>
             <th className="text-left font-normal">Seller</th>
             <th className="text-right font-normal">Sold</th>
@@ -170,7 +171,7 @@ export default function ProofPage() {
       .catch(() => undefined);
   }, []);
   if (!p)
-    return <div className="text-slate-400 text-sm">Loading the backtest…</div>;
+    return <div className="text-zinc-400 text-sm">Loading the backtest…</div>;
 
   const fair = ["all", "1d", "7d", "micro", "small", "mid", "large"].map(
     (g) => ({
@@ -190,10 +191,10 @@ export default function ProofPage() {
   return (
     <div className="space-y-8">
       <section className="max-w-2xl space-y-3">
-        <h1 className="text-3xl md:text-4xl font-semibold tracking-tight text-white">
+        <h1 className="text-3xl md:text-4xl font-medium tracking-tight text-white">
           Are the prices right?
         </h1>
-        <p className="text-lg text-slate-400">
+        <p className="text-lg text-zinc-400">
           We priced {p.observations.toLocaleString()} past floors on{" "}
           {p.tokens.length} tokens, using only what was known each day, then
           checked what really happened.
@@ -203,25 +204,25 @@ export default function ProofPage() {
       <section className="card grid gap-6 md:grid-cols-[1fr_1.6fr] md:items-center">
         <div className="space-y-4">
           <div>
-            <div className="text-xs text-slate-400">
+            <div className="text-xs text-zinc-400">
               How close the price was to what paid out (1.00 is perfect)
             </div>
             <div className="mt-2 flex items-baseline gap-6">
               <div>
-                <div className="text-5xl font-semibold text-orange-400 num">
+                <div className="text-5xl font-medium text-orange-400 num">
                   {p.fairPriceRatio.all.para.toFixed(2)}
                 </div>
-                <div className="text-sm text-slate-300">Parachute</div>
+                <div className="text-sm text-zinc-300">Parachute</div>
               </div>
               <div>
-                <div className="text-3xl font-semibold text-slate-500 num">
+                <div className="text-3xl font-medium text-zinc-500 num">
                   {p.fairPriceRatio.all.tb.toFixed(2)}
                 </div>
-                <div className="text-sm text-slate-500">Textbook model</div>
+                <div className="text-sm text-zinc-500">Textbook model</div>
               </div>
             </div>
           </div>
-          <p className="text-sm text-slate-400">
+          <p className="text-sm text-zinc-400">
             The textbook model overcharged most buyers. Parachute charged micro
             caps {pc(microCheaper, 0)} less, and the vault still made money.
           </p>
@@ -232,30 +233,30 @@ export default function ProofPage() {
               data={fair}
               margin={{ left: -20, right: 4, top: 4, bottom: 0 }}
             >
-              <CartesianGrid stroke="#1e293b" vertical={false} />
+              <CartesianGrid stroke="#27272a" vertical={false} />
               <XAxis
                 dataKey="group"
-                tick={{ fill: "#94a3b8", fontSize: 11 }}
+                tick={{ fill: "#a1a1aa", fontSize: 11 }}
                 tickLine={false}
                 axisLine={false}
               />
               <YAxis
                 domain={[0, 1.2]}
                 ticks={[0, 0.5, 1]}
-                tick={{ fill: "#94a3b8", fontSize: 11 }}
+                tick={{ fill: "#a1a1aa", fontSize: 11 }}
                 tickLine={false}
                 axisLine={false}
               />
               <Tooltip
                 contentStyle={{
-                  background: "#0b1020",
-                  border: "1px solid #334155",
+                  background: "#0e0f12",
+                  border: "1px solid #3f3f46",
                   fontSize: 12,
                 }}
                 formatter={(v) => Number(v).toFixed(2)}
               />
               <Legend wrapperStyle={{ fontSize: 12 }} />
-              <ReferenceLine y={1} stroke="#e2e8f0" strokeDasharray="4 4" />
+              <ReferenceLine y={1} stroke="#e4e4e7" strokeDasharray="4 4" />
               <Bar
                 dataKey="tb"
                 name="Textbook"
@@ -275,7 +276,7 @@ export default function ProofPage() {
 
       <div className="space-y-3">
         <More label="How the three methods work">
-          <ul className="text-sm text-slate-300 space-y-2">
+          <ul className="text-sm text-zinc-300 space-y-2">
             <li>
               <span style={{ color: C.tb }}>■</span> <b>Textbook</b>: the
               bell-curve model most option calculators use, with 30-day
@@ -292,7 +293,7 @@ export default function ProofPage() {
               how much history the token has.
             </li>
           </ul>
-          <p className="mt-4 text-sm text-slate-400">
+          <p className="mt-4 text-sm text-zinc-400">
             Over the year the vault made ${all.parachute.pnl.toFixed(0)} on{" "}
             {all.parachute.policies.toLocaleString()} policies of $1 each, after
             its 30% margin.
@@ -300,7 +301,7 @@ export default function ProofPage() {
         </More>
 
         <More label="Does the price follow the risk?">
-          <p className="mb-4 max-w-3xl text-sm text-slate-400">
+          <p className="mb-4 max-w-3xl text-sm text-zinc-400">
             Quotes sorted from calmest to riskiest, in ten groups. In the calm
             half, the textbook charges nothing while payouts still happen. In
             the riskiest group it charges more than twice what was paid.
@@ -326,7 +327,7 @@ export default function ProofPage() {
         </More>
 
         <More label="Head to head: buyers always pick the cheaper price">
-          <p className="mb-4 max-w-3xl text-sm text-slate-400">
+          <p className="mb-4 max-w-3xl text-sm text-zinc-400">
             Two vaults compete and every buyer takes the lower price, the worst
             case for a seller. Against plain history, Parachute earns more than
             twice as much. Against the textbook, both vaults end in profit; the
@@ -350,7 +351,7 @@ export default function ProofPage() {
         </More>
 
         <More label="What this test can't show">
-          <div className="space-y-2 text-sm text-slate-300">
+          <div className="space-y-2 text-sm text-zinc-300">
             <p>
               <b>Delisted tokens.</b> {p.survivorship}
             </p>
@@ -365,7 +366,7 @@ export default function ProofPage() {
               a full payout was more likely than 10%, or any payout more likely
               than 45%.
             </p>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-zinc-500">
               Method: {p.method}. Tokens: {tiers.micro ?? 0} micro,{" "}
               {tiers.small ?? 0} small, {tiers.mid ?? 0} mid, {tiers.large ?? 0}{" "}
               large. Built {new Date(p.builtAt).toUTCString()}. Rerun with{" "}
@@ -374,6 +375,14 @@ export default function ProofPage() {
           </div>
         </More>
       </div>
+
+      <p className="text-sm text-zinc-400">
+        Prices are one half. The other is whether anyone can take money they
+        shouldn&apos;t.{" "}
+        <Link href="/red-team" className="text-zinc-200 underline decoration-zinc-600 underline-offset-4 hover:decoration-zinc-300">
+          See the nine attacks we tried
+        </Link>
+      </p>
 
       <Attribution what={`Backtest prices (${p.source})`} />
     </div>

@@ -59,7 +59,7 @@ export default function Vault() {
     }
   }
 
-  if (!v) return <div className="text-slate-400 text-sm">Reading the vault from Solana devnet…</div>;
+  if (!v) return <div className="text-zinc-400 text-sm">Reading the vault from Solana devnet…</div>;
   if (v.error) return <div className="text-red-300 text-sm">{v.error}</div>;
   const util = v.nav ? v.reserved / v.nav : 0;
   // What the vault made in the last 7 days: premiums on cover sold, less payouts on cover that ended.
@@ -73,8 +73,8 @@ export default function Vault() {
   return (
     <div className="space-y-8">
       <div className="space-y-2">
-        <h1 className="text-3xl font-semibold tracking-tight text-white md:text-5xl">Earn what buyers pay.</h1>
-        <p className="max-w-xl text-slate-400">
+        <h1 className="text-3xl font-medium tracking-tight text-white md:text-5xl">Earn what buyers pay</h1>
+        <p className="max-w-xl text-zinc-400">
           Put test USDC in the vault. Every premium goes in, every payout comes out, and you own your share of both.
         </p>
       </div>
@@ -82,20 +82,20 @@ export default function Vault() {
       <div className="grid gap-6 md:grid-cols-[1.4fr_1fr]">
         <div className="card space-y-6">
           <div>
-            <div className="text-xs text-slate-400">In the vault</div>
-            <div className="text-5xl font-semibold text-white num">{fmtUsd(v.nav, 0)}</div>
+            <div className="text-xs text-zinc-400">In the vault</div>
+            <div className="text-5xl font-medium text-white num">{fmtUsd(v.nav, 0)}</div>
           </div>
           <dl className="grid grid-cols-2 gap-4 text-sm">
             <div>
-              <dt className="text-slate-400">Premiums earned</dt>
+              <dt className="text-zinc-400">Premiums earned</dt>
               <dd className="mt-1 text-lg text-white num">{fmtUsd(v.premiumsEarned)}</dd>
             </div>
             <div>
-              <dt className="text-slate-400">Payouts made</dt>
+              <dt className="text-zinc-400">Payouts made</dt>
               <dd className="mt-1 text-lg text-white num">{fmtUsd(v.claimsPaid)}</dd>
             </div>
           </dl>
-          <p className="text-sm text-slate-300">
+          <p className="text-sm text-zinc-300">
             Last 7 days: {fmtUsd(weekPrem)} in, {fmtUsd(weekPaid)} out. At that pace a deposit earns about{" "}
             <span className="font-medium text-white num">{pct(yearly, 2)}</span> a year.
           </p>
@@ -103,7 +103,7 @@ export default function Vault() {
             <div className="h-2 overflow-hidden rounded-full bg-white/5">
               <div className="h-full bg-orange-500" style={{ width: `${Math.min(100, (util / (v.maxUtilBps / 10000)) * 100)}%` }} />
             </div>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-zinc-500">
               {pct(util, 1)} is set aside for open cover. New cover stops at {v.maxUtilBps / 100}%.
             </p>
           </div>
@@ -112,8 +112,8 @@ export default function Vault() {
         <div className="card space-y-4">
           {pos && pos.shares > 0 ? (
             <div className="space-y-1">
-              <div className="text-xs text-slate-400">Your share</div>
-              <div className="text-3xl font-semibold text-white num">{fmtUsd(pos.value)}</div>
+              <div className="text-xs text-zinc-400">Your share</div>
+              <div className="text-3xl font-medium text-white num">{fmtUsd(pos.value)}</div>
               <p className={`text-sm num ${earned >= 0 ? "text-emerald-300" : "text-amber-300"}`}>
                 {earned >= 0 ? "+" : "−"}
                 {fmtUsd(Math.abs(earned))} on {fmtUsd(pos.netIn, 0)} put in
@@ -124,13 +124,13 @@ export default function Vault() {
             <h2 className="font-medium text-white">Deposit to start earning</h2>
           )}
           <label className="block space-y-1.5">
-            <span className="text-xs text-slate-400">Amount in US dollars</span>
+            <span className="text-xs text-zinc-400">Amount in US dollars</span>
             <input
               type="number"
               inputMode="decimal"
               value={amt}
               onChange={(e) => setAmt(Number(e.target.value))}
-              className="w-full rounded-xl border border-white/15 bg-[#0b1020] px-3 py-2.5 text-lg text-white num"
+              className="w-full rounded-xl border border-white/15 bg-[#0e0f12] px-3 py-2.5 text-lg text-white num"
             />
           </label>
           <div className="flex gap-2">
@@ -141,24 +141,24 @@ export default function Vault() {
               Withdraw
             </button>
           </div>
-          {pos && pos.shares > 0 && <p className="text-xs text-slate-500 num">You can take out up to {fmtUsd(canTake)} now. The rest backs open cover.</p>}
-          {!publicKey && <p className="text-xs text-slate-500">Connect a wallet to deposit. Test USDC is free at the top of the page.</p>}
-          {msg && <div className="text-xs text-slate-300">{msg}</div>}
+          {pos && pos.shares > 0 && <p className="text-xs text-zinc-500 num">You can take out up to {fmtUsd(canTake)} now. The rest backs open cover.</p>}
+          {!publicKey && <p className="text-xs text-zinc-500">Connect a wallet to deposit. Test USDC is free at the top of the page.</p>}
+          {msg && <div className="text-xs text-zinc-300">{msg}</div>}
         </div>
       </div>
 
       <More label="Vault numbers and Solana addresses">
         <div className="grid gap-8 md:grid-cols-2 text-sm">
           <div className="grid grid-cols-2 gap-y-2 num">
-            <span className="text-slate-400">Set aside for open cover</span>
+            <span className="text-zinc-400">Set aside for open cover</span>
             <span className="text-right">{fmtUsd(v.reserved, 0)}</span>
-            <span className="text-slate-400">Policies sold</span>
+            <span className="text-zinc-400">Policies sold</span>
             <span className="text-right">{v.policiesSold}</span>
-            <span className="text-slate-400">Premiums earned</span>
+            <span className="text-zinc-400">Premiums earned</span>
             <span className="text-right">{fmtUsd(v.premiumsEarned)}</span>
-            <span className="text-slate-400">Claims paid</span>
+            <span className="text-zinc-400">Claims paid</span>
             <span className="text-right">{fmtUsd(v.claimsPaid)}</span>
-            <span className="text-slate-400">Share price</span>
+            <span className="text-zinc-400">Share price</span>
             <span className="text-right">{v.sharePrice.toFixed(4)}</span>
           </div>
           <div className="space-y-2">
@@ -169,7 +169,7 @@ export default function Vault() {
               ["Price signer", v.oracle],
             ].map(([k, a]) => (
               <div key={k} className="flex justify-between">
-                <span className="text-slate-400">{k}</span>
+                <span className="text-zinc-400">{k}</span>
                 <a className="font-mono text-xs hover:underline" href={explorer("address", a)} target="_blank" rel="noreferrer">
                   {short(a)}
                 </a>
@@ -177,19 +177,19 @@ export default function Vault() {
             ))}
           </div>
         </div>
-        <p className="mt-4 text-xs text-slate-500">
+        <p className="mt-4 text-xs text-zinc-500">
           Each policy sets aside its largest possible payout when it&apos;s sold, and nobody can withdraw money that backs open
           policies.
         </p>
       </More>
 
       <More label="Protection index: what cover costs, published onchain">
-        <p className="mb-4 max-w-2xl text-sm text-slate-400">
+        <p className="mb-4 max-w-2xl text-sm text-zinc-400">
           The cost today to insure each token against a 20% fall, written to Solana so any program can read it, for example a
           lender deciding how much to lend against a token.
         </p>
         <table className="w-full text-sm num">
-          <thead className="text-xs text-slate-500">
+          <thead className="text-xs text-zinc-500">
             <tr>
               <th className="text-left font-normal pb-2">Token</th>
               <th className="text-right font-normal pb-2">1 day</th>
@@ -211,12 +211,12 @@ export default function Vault() {
                 <td className="text-right">{x.ratesBps[4] ? pct(x.ratesBps[4] / 10000, 2) : "no cover"}</td>
                 <td className="text-right hidden md:table-cell">{pct(x.pAnyBps[4] / 10000, 1)}</td>
                 <td className="text-right hidden md:table-cell">{fmtPrice(x.price)}</td>
-                <td className="text-right text-slate-500 hidden md:table-cell">{new Date(x.updatedAt * 1000).toLocaleDateString()}</td>
+                <td className="text-right text-zinc-500 hidden md:table-cell">{new Date(x.updatedAt * 1000).toLocaleDateString()}</td>
               </tr>
             ))}
             {!v.index.length && (
               <tr>
-                <td colSpan={6} className="py-4 text-center text-slate-500">
+                <td colSpan={6} className="py-4 text-center text-zinc-500">
                   Not published yet.
                 </td>
               </tr>

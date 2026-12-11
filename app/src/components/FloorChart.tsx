@@ -96,7 +96,7 @@ export default function FloorChart({ history, price, tenor, floors, layer, onLay
 
   return (
     <div className="space-y-2">
-      <div className="flex items-baseline justify-between text-xs text-slate-400 num">
+      <div className="flex items-baseline justify-between text-xs text-zinc-400 num">
         <span>{hp ? `${new Date(hp[0]).toLocaleDateString("en", { month: "short", day: "numeric" })} · ${fmtPrice(hp[1])}` : tenor === 7 ? "The last year" : "The last 90 days"}</span>
         <span>Your {tenor === 7 ? "7 days" : "day"}</span>
       </div>
@@ -123,12 +123,12 @@ export default function FloorChart({ history, price, tenor, floors, layer, onLay
                 fillOpacity={0.16}
               />
             ))}
-          <path d={g.area} fill="#e2e8f0" fillOpacity={0.04} />
-          <path d={g.path} fill="none" stroke="#e2e8f0" strokeWidth={1.5} strokeLinejoin="round" />
-          {hp && <circle cx={g.x(hp[0])} cy={g.y(hp[1])} r={3.5} fill="#e2e8f0" />}
+          <path d={g.area} fill="#e4e4e7" fillOpacity={0.04} />
+          <path d={g.path} fill="none" stroke="#e4e4e7" strokeWidth={1.5} strokeLinejoin="round" />
+          {hp && <circle cx={g.x(hp[0])} cy={g.y(hp[1])} r={3.5} fill="#e4e4e7" />}
           <rect x={zoneX} y={PAD_T} width={w - zoneX} height={h - PAD_T - PAD_B} fill="#f97316" fillOpacity={0.05} rx={8} />
-          <line x1={zoneX} x2={w} y1={nowY} y2={nowY} stroke="#64748b" strokeWidth={1} />
-          <circle cx={zoneX} cy={nowY} r={4} fill="#e2e8f0" />
+          <line x1={zoneX} x2={w} y1={nowY} y2={nowY} stroke="#71717a" strokeWidth={1} />
+          <circle cx={zoneX} cy={nowY} r={4} fill="#e4e4e7" />
           {floorYs.map((fy, i) => (
             <g key={i}>
               <line
@@ -136,21 +136,21 @@ export default function FloorChart({ history, price, tenor, floors, layer, onLay
                 x2={w}
                 y1={fy}
                 y2={fy}
-                stroke={i === layer ? "#f97316" : "#475569"}
+                stroke={i === layer ? "#f97316" : "#52525b"}
                 strokeWidth={i === layer ? 2 : 1}
                 strokeDasharray="5 5"
               />
               {i !== layer && (
-                <text x={w - 6} y={fy - 4} textAnchor="end" fontSize={11} fill="#64748b">
+                <text x={w - 6} y={fy - 4} textAnchor="end" fontSize={11} fill="#71717a">
                   −{Math.round(floors[i] * 100)}%
                 </text>
               )}
             </g>
           ))}
-          <text x={4} y={h - 6} fontSize={11} fill="#64748b">
+          <text x={4} y={h - 6} fontSize={11} fill="#71717a">
             {new Date(g.t0).toLocaleDateString("en", { month: "short", year: "numeric" })}
           </text>
-          <text x={zoneX - 4} y={h - 6} fontSize={11} fill="#64748b" textAnchor="end">
+          <text x={zoneX - 4} y={h - 6} fontSize={11} fill="#71717a" textAnchor="end">
             today
           </text>
         </svg>
