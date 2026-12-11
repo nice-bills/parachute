@@ -28,39 +28,77 @@ export default function Nav() {
     setMsg(r.error ? r.error : `Sent 1,000 test USDC${r.sol ? " and 0.02 test SOL for fees" : ""}.`);
     setTimeout(() => setMsg(null), 6000);
   }
+  const [menu, setMenu] = useState(false);
   return (
     <header className="border-b border-white/10 bg-[#0b1020]/80 backdrop-blur sticky top-0 z-20">
-      <div className="mx-auto max-w-6xl px-5 h-16 flex items-center gap-6">
-        <Link href="/" className="flex items-center gap-2 font-semibold tracking-tight text-white">
+      <div className="mx-auto max-w-6xl px-4 md:px-5 h-16 flex items-center gap-3 md:gap-6">
+        <Link href="/" className="flex items-center gap-2 font-semibold tracking-tight text-white whitespace-nowrap">
           <span className="text-2xl leading-none">🪂</span> Parachute
-          <span className="ml-1 rounded bg-orange-500/15 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wider text-orange-300">devnet</span>
+          <span className="ml-1 hidden sm:inline rounded bg-orange-500/15 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wider text-orange-300">
+            devnet
+          </span>
         </Link>
         <nav className="hidden md:flex gap-1 text-sm">
           {LINKS.map(([href, label]) => (
             <Link
               key={href}
               href={href}
-              className={`rounded-md px-3 py-1.5 ${path === href ? "bg-white/10 text-white" : "text-slate-400 hover:text-white"}`}
+              className={`whitespace-nowrap rounded-md px-3 py-1.5 ${path === href ? "bg-white/10 text-white" : "text-slate-400 hover:text-white"}`}
             >
               {label}
             </Link>
           ))}
         </nav>
-        <div className="ml-auto flex items-center gap-3">
-          <button onClick={faucet} className="text-xs rounded-md border border-white/15 px-3 py-2 text-slate-300 hover:bg-white/5">
+        <div className="ml-auto flex items-center gap-2 md:gap-3">
+          <button
+            onClick={faucet}
+            className="hidden md:block whitespace-nowrap text-xs rounded-md border border-white/15 px-3 py-2 text-slate-300 hover:bg-white/5"
+          >
             Get test USDC
           </button>
           <WalletButton />
+          <button
+            onClick={() => setMenu(!menu)}
+            aria-label={menu ? "Close menu" : "Open menu"}
+            aria-expanded={menu}
+            className="md:hidden flex h-[38px] w-[38px] items-center justify-center rounded-lg border border-white/15 text-slate-200"
+          >
+            {menu ? (
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M6 6l12 12M18 6L6 18" />
+              </svg>
+            ) : (
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M4 7h16M4 12h16M4 17h16" />
+              </svg>
+            )}
+          </button>
         </div>
       </div>
       {msg && <div className="text-center text-xs py-1.5 bg-orange-500/10 text-orange-200">{msg}</div>}
-      <nav className="md:hidden flex gap-1 overflow-x-auto px-4 pb-2 text-sm">
-        {LINKS.map(([href, label]) => (
-          <Link key={href} href={href} className={`whitespace-nowrap rounded-md px-3 py-1 ${path === href ? "bg-white/10 text-white" : "text-slate-400"}`}>
-            {label}
-          </Link>
-        ))}
-      </nav>
+      {menu && (
+        <nav className="md:hidden border-t border-white/10 px-4 py-3 space-y-1 text-base">
+          {LINKS.map(([href, label]) => (
+            <Link
+              key={href}
+              href={href}
+              onClick={() => setMenu(false)}
+              className={`block rounded-md px-3 py-2.5 ${path === href ? "bg-white/10 text-white" : "text-slate-300"}`}
+            >
+              {label}
+            </Link>
+          ))}
+          <button
+            onClick={() => {
+              faucet();
+              setMenu(false);
+            }}
+            className="mt-2 w-full rounded-md border border-white/15 px-3 py-2.5 text-left text-slate-300"
+          >
+            Get test USDC
+          </button>
+        </nav>
+      )}
     </header>
   );
 }
