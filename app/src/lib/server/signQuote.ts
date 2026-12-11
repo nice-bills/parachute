@@ -2,6 +2,8 @@ import { PublicKey } from "@solana/web3.js";
 import { quotesFor } from "./market";
 import { oracle, sign } from "./oracle";
 import { priceToU128, quoteMessage, Quote, USDC_DECIMALS } from "../onchain";
+import { walletStreak } from "./streak";
+import { discounted } from "../streak";
 
 export type QuoteRequest = { coin: string; tenor: 1 | 7; layer: number; coverUsd: number; buyer: string };
 
@@ -22,7 +24,10 @@ export async function signQuote(body: QuoteRequest) {
   const now = BigInt(Math.floor(Date.now() / 1000));
   const s0 = priceToU128(t.coin.price);
   const cover = BigInt(Math.round(coverUsd * 10 ** USDC_DECIMALS));
-  const premium = BigInt(Math.max(1, Math.round(Number(cover) * q.rate)));
+  // No-claim discount, read from the buyer's own policies on chain.
+  const streak = await walletStreak(buyer).catch(() => null);
+  const premiumUsd = discounted(q.rate, coverUsd, streak);
+  const premium = BigInt(Math.max(1, Math.round(premiumUsd * 10 ** USDC_DECIMALS)));
   const id = new BigUint64Array(1);
   crypto.getRandomValues(id);
   const quote: Quote = {
@@ -39,5 +44,5 @@ export async function signQuote(body: QuoteRequest) {
     validUntil: now + 90n,
   };
   const msg = quoteMessage(quote);
-  return { quote, message: msg, signature: sign(msg), oracle: oracle().publicKey, coin: t.coin, q };
+  return { quote, message: msg, signature: sign(msg), oracle: oracle().publicKey, coin: t.coin, q, streak };
 }

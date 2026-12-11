@@ -12,6 +12,7 @@ const WalletButton = dynamic(() => import("@solana/wallet-adapter-react-ui").the
 const LINKS = [
   ["/", "Get cover"],
   ["/explore", "Explore"],
+  ["/report", "This week"],
   ["/policies", "Policies"],
   ["/vault", "Vault"],
   ["/proof", "Proof"],

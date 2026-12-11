@@ -40,6 +40,12 @@ export async function GET() {
       return { mint: x.mint.toBase58(), price: u128ToPrice(x.price), ratesBps: x.ratesBps, pAnyBps: x.pAnyBps, updatedAt: Number(x.updatedAt) };
     });
     const nav = Number(vault.value.amount) / 1e6;
+    // The last 7 days: premiums on cover sold, payouts on cover that ended.
+    const weekAgo = Date.now() / 1000 - 7 * 86_400;
+    const week = {
+      premiums: policies.filter((p) => p.start >= weekAgo).reduce((t, p) => t + p.premium, 0),
+      payouts: policies.filter((p) => p.status === "Paid out" && p.expiry >= weekAgo).reduce((t, p) => t + p.payout, 0),
+    };
     return NextResponse.json({
       program: PROGRAM_ID.toBase58(),
       vault: cfg.vault.toBase58(),
@@ -54,6 +60,7 @@ export async function GET() {
       premiumsEarned: Number(cfg.premiumsEarned) / 1e6,
       claimsPaid: Number(cfg.claimsPaid) / 1e6,
       policies,
+      week,
       index,
     });
   } catch (e) {

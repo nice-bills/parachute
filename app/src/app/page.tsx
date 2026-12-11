@@ -10,6 +10,7 @@ import { buyIxs, sendWith, fmtPrice, fmtUsd, pct, explorer, SignedQuote } from "
 import { policyPda } from "@/lib/onchain";
 import { replay } from "@/lib/replay";
 import { walletHoldings, fmtAmount } from "@/lib/holdings";
+import { discounted, Streak, STREAK } from "@/lib/streak";
 
 type Q = {
   ok: boolean; reason?: string; rate: number; expPayout: number; pAny: number; pFull: number; z: number;
@@ -51,6 +52,7 @@ export default function Home() {
   const [usdcMint, setUsdcMint] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [done, setDone] = useState<{ sig: string; policy: string } | null>(null);
+  const [streak, setStreak] = useState<Streak | null>(null);
   const { connection } = useConnection();
   const { publicKey, sendTransaction } = useWallet();
 
@@ -110,6 +112,16 @@ export default function Home() {
     };
   }, [publicKey, load, setAmount]);
 
+  // No-claim discount: read (and bring up to date) the wallet's streak of covers that ended without a payout.
+  const loadStreak = useCallback((pk: PublicKey | null) => {
+    if (!pk) return setStreak(null);
+    fetch(`/api/streak?wallet=${pk.toBase58()}`)
+      .then((r) => r.json())
+      .then((s: Streak & { error?: string }) => setStreak(s.error ? null : s))
+      .catch(() => setStreak(null));
+  }, []);
+  useEffect(() => loadStreak(publicKey), [publicKey, loadStreak]);
+
   const rows = useMemo(() => data?.quotes.filter((q) => q.tenor === tenor) ?? [], [data, tenor]);
   const sel = rows.find((q) => q.layer === layer);
   const sym = data?.coin.symbol.toUpperCase() ?? "";
@@ -119,7 +131,9 @@ export default function Home() {
     () => (data && sel ? replay(data.history, tenor, { floorDrop: sel.floorDrop, limitDrop: sel.limitDrop }) : null),
     [data, sel, tenor],
   );
-  const handleLabel = sel ? `−${Math.round(sel.floorDrop * 100)}% · ${sel.ok ? fmtUsd(cover * sel.rate) : "no cover"}` : "";
+  const price = sel ? discounted(sel.rate, cover, streak) : 0;
+  const saved = sel ? cover * sel.rate - price : 0;
+  const handleLabel = sel ? `−${Math.round(sel.floorDrop * 100)}% · ${sel.ok ? fmtUsd(price) : "no cover"}` : "";
   const weekdayOnly = data?.group === "stock" || data?.group === "rwa";
 
   function edit() {
@@ -140,6 +154,7 @@ export default function Home() {
       setBusy("Approve the purchase in your wallet…");
       const sig = await sendWith(connection, publicKey, (tx, c) => sendTransaction(tx, c), buyIxs(sq, new PublicKey(usdcMint)));
       setDone({ sig, policy: policyPda(BigInt(sq.quote.policyId)).toBase58() });
+      loadStreak(publicKey);
     } catch (e) {
       const m = (e as Error).message;
       setErr(/insufficient|0x1\b/.test(m) ? "Not enough test USDC. Use “Get test USDC” at the top." : m);
@@ -289,7 +304,15 @@ export default function Home() {
                 <div className="flex items-center gap-4 lg:block lg:space-y-5">
                   <div className="min-w-0 flex-1">
                     <div className="text-xs text-slate-400">You pay, once</div>
-                    <div className="text-2xl font-semibold text-white num lg:text-5xl">{fmtUsd(cover * sel.rate)}</div>
+                    <div className="flex items-baseline gap-2">
+                      <span className="text-2xl font-semibold text-white num lg:text-5xl">{fmtUsd(price)}</span>
+                      {saved >= 0.01 && <s className="text-sm text-slate-500 num">{fmtUsd(cover * sel.rate)}</s>}
+                    </div>
+                    {saved >= 0.01 && streak && (
+                      <p className="text-xs text-emerald-300 lg:text-sm">
+                        {Math.round(streak.discount * 100)}% no-claim discount: your last {streak.streak} {streak.streak === 1 ? "cover" : "covers"} ended without a payout.
+                      </p>
+                    )}
                     <p className="mt-1 hidden text-sm text-slate-300 lg:block">
                       Get up to {fmtUsd(cover * (sel.limitDrop - sel.floorDrop), 0)} back if {sym} ends below {fmtPrice(floorPx)} on {ends}.
                     </p>
@@ -308,6 +331,11 @@ export default function Home() {
                     {publicKey ? "Buy protection" : "Connect to buy"}
                   </button>
                   {busy && <div className="hidden text-xs text-slate-400 lg:block">{busy}</div>}
+                  {!(saved >= 0.01) && (
+                    <p className="hidden text-xs text-slate-500 lg:block">
+                      Each cover that ends without a payout takes {STREAK.perCover * 100}% off your next one, up to {STREAK.max * 100}%.
+                    </p>
+                  )}
                   {done && (
                     <div className="hidden rounded-lg bg-emerald-500/10 px-3 py-2 text-sm text-emerald-200 lg:block">
                       You&apos;re covered.{" "}

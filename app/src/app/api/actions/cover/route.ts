@@ -78,7 +78,7 @@ export async function POST(req: Request) {
     return json({
       type: "transaction",
       transaction: tx.serialize({ requireAllSignatures: false }).toString("base64"),
-      message: `Covered: ${usd(cover)} of ${sym} for ${days === 7 ? "7 days" : "1 day"}, pays below a ${FLOORS[floor]}% fall.${topUp ? " Includes test USDC to pay with." : ""}`,
+      message: `Covered: ${usd(cover)} of ${sym} for ${days === 7 ? "7 days" : "1 day"}, pays below a ${FLOORS[floor]}% fall.${s.streak?.discount ? ` No-claim discount: ${Math.round(s.streak.discount * 100)}% off.` : ""}${topUp ? " Includes test USDC to pay with." : ""}`,
     });
   } catch (e) {
     return json({ message: (e as Error).message }, 400);

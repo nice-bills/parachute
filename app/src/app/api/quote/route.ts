@@ -11,6 +11,7 @@ export async function POST(req: Request) {
       signature: Buffer.from(s.signature).toString("base64"),
       oracle: s.oracle.toBase58(),
       coin: s.coin,
+      streak: s.streak,
       pricing: { rate: s.q.rate, pAny: s.q.pAny, pFull: s.q.pFull, z: s.q.z, expPayout: s.q.expPayout, textbook: s.q.textbook.expPayout },
     });
   } catch (e) {

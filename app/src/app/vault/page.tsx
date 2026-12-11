@@ -3,7 +3,6 @@ import { useCallback, useEffect, useState } from "react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { PublicKey } from "@solana/web3.js";
 import { depositIxs, withdrawIxs, sendWith, fmtUsd, fmtPrice, pct, short, explorer } from "@/lib/client";
-import { decodeLp, lpPda } from "@/lib/onchain";
 import Attribution from "@/components/Attribution";
 import More from "@/components/More";
 
@@ -11,12 +10,14 @@ type V = {
   program: string; vault: string; usdcMint: string; oracle: string; nav: number; reserved: number; totalShares: number;
   sharePrice: number; maxUtilBps: number; policiesSold: number; premiumsEarned: number; claimsPaid: number;
   index: { mint: string; price: number; ratesBps: number[]; pAnyBps: number[]; updatedAt: number }[];
+  week: { premiums: number; payouts: number };
   error?: string;
 };
+type Pos = { shares: number; value: number; netIn: number; earned: number; since: number | null; error?: string };
 
 export default function Vault() {
   const [v, setV] = useState<V | null>(null);
-  const [shares, setShares] = useState(0n);
+  const [pos, setPos] = useState<Pos | null>(null);
   const [amt, setAmt] = useState(100);
   const [msg, setMsg] = useState<string | null>(null);
   const [names, setNames] = useState<Record<string, string>>({});
@@ -32,10 +33,10 @@ export default function Vault() {
         .then(setNames)
         .catch(() => undefined);
     if (publicKey) {
-      const acc = await connection.getAccountInfo(lpPda(publicKey));
-      setShares(acc ? decodeLp(acc.data).shares : 0n);
-    }
-  }, [connection, publicKey]);
+      const p = (await fetch(`/api/vault/position?wallet=${publicKey.toBase58()}`).then((r) => r.json())) as Pos;
+      setPos(p.error ? null : p);
+    } else setPos(null);
+  }, [publicKey]);
   useEffect(() => {
     load();
   }, [load]);
@@ -61,50 +62,87 @@ export default function Vault() {
   if (!v) return <div className="text-slate-400 text-sm">Reading the vault from Solana devnet…</div>;
   if (v.error) return <div className="text-red-300 text-sm">{v.error}</div>;
   const util = v.nav ? v.reserved / v.nav : 0;
-  const mine = (Number(shares) / 1e6) * v.sharePrice;
+  // What the vault made in the last 7 days: premiums on cover sold, less payouts on cover that ended.
+  const weekPrem = v.week.premiums;
+  const weekPaid = v.week.payouts;
+  const yearly = v.nav ? ((weekPrem - weekPaid) / v.nav) * 52 : 0;
+  const free = Math.max(0, v.nav - v.reserved);
+  const canTake = pos ? Math.min(pos.value, free) : 0;
+  const earned = pos && Math.abs(pos.earned) >= 0.005 ? pos.earned : 0;
 
   return (
     <div className="space-y-8">
       <div className="space-y-2">
-        <h1 className="text-3xl font-semibold tracking-tight text-white">The vault</h1>
-        <p className="max-w-xl text-slate-400">Depositors fund the payouts and earn what buyers pay.</p>
+        <h1 className="text-3xl font-semibold tracking-tight text-white md:text-5xl">Earn what buyers pay.</h1>
+        <p className="max-w-xl text-slate-400">
+          Put test USDC in the vault. Every premium goes in, every payout comes out, and you own your share of both.
+        </p>
       </div>
 
       <div className="grid gap-6 md:grid-cols-[1.4fr_1fr]">
-        <div className="card space-y-5">
+        <div className="card space-y-6">
           <div>
             <div className="text-xs text-slate-400">In the vault</div>
             <div className="text-5xl font-semibold text-white num">{fmtUsd(v.nav, 0)}</div>
-            <div className="mt-1 text-sm text-slate-400">test USDC on Solana devnet</div>
           </div>
+          <dl className="grid grid-cols-2 gap-4 text-sm">
+            <div>
+              <dt className="text-slate-400">Premiums earned</dt>
+              <dd className="mt-1 text-lg text-white num">{fmtUsd(v.premiumsEarned)}</dd>
+            </div>
+            <div>
+              <dt className="text-slate-400">Payouts made</dt>
+              <dd className="mt-1 text-lg text-white num">{fmtUsd(v.claimsPaid)}</dd>
+            </div>
+          </dl>
+          <p className="text-sm text-slate-300">
+            Last 7 days: {fmtUsd(weekPrem)} in, {fmtUsd(weekPaid)} out. At that pace a deposit earns about{" "}
+            <span className="font-medium text-white num">{pct(yearly, 2)}</span> a year.
+          </p>
           <div className="space-y-2">
-            <div className="h-2.5 rounded-full bg-white/5 overflow-hidden">
+            <div className="h-2 overflow-hidden rounded-full bg-white/5">
               <div className="h-full bg-orange-500" style={{ width: `${Math.min(100, (util / (v.maxUtilBps / 10000)) * 100)}%` }} />
             </div>
-            <p className="text-sm text-slate-400">
-              {pct(util, 1)} is set aside for open policies. New cover stops at {v.maxUtilBps / 100}%.
+            <p className="text-xs text-slate-500">
+              {pct(util, 1)} is set aside for open cover. New cover stops at {v.maxUtilBps / 100}%.
             </p>
           </div>
         </div>
 
-        <div className="card space-y-3">
-          <h2 className="font-medium text-white">Deposit or withdraw</h2>
-          {publicKey && <div className="text-sm text-slate-400 num">Your share: {fmtUsd(mine)}</div>}
-          <input
-            type="number"
-            value={amt}
-            onChange={(e) => setAmt(Number(e.target.value))}
-            className="w-full rounded-lg border border-white/15 bg-[#0b1020] px-3 py-2.5 text-lg text-white num"
-          />
+        <div className="card space-y-4">
+          {pos && pos.shares > 0 ? (
+            <div className="space-y-1">
+              <div className="text-xs text-slate-400">Your share</div>
+              <div className="text-3xl font-semibold text-white num">{fmtUsd(pos.value)}</div>
+              <p className={`text-sm num ${earned >= 0 ? "text-emerald-300" : "text-amber-300"}`}>
+                {earned >= 0 ? "+" : "−"}
+                {fmtUsd(Math.abs(earned))} on {fmtUsd(pos.netIn, 0)} put in
+                {pos.since ? ` since ${new Date(pos.since * 1000).toLocaleDateString("en", { month: "short", day: "numeric" })}` : ""}
+              </p>
+            </div>
+          ) : (
+            <h2 className="font-medium text-white">Deposit to start earning</h2>
+          )}
+          <label className="block space-y-1.5">
+            <span className="text-xs text-slate-400">Amount in US dollars</span>
+            <input
+              type="number"
+              inputMode="decimal"
+              value={amt}
+              onChange={(e) => setAmt(Number(e.target.value))}
+              className="w-full rounded-xl border border-white/15 bg-[#0b1020] px-3 py-2.5 text-lg text-white num"
+            />
+          </label>
           <div className="flex gap-2">
-            <button onClick={() => act("deposit")} disabled={!publicKey} className="flex-1 rounded-lg bg-orange-500 py-2.5 text-sm text-white disabled:opacity-40">
+            <button onClick={() => act("deposit")} disabled={!publicKey} className="min-h-11 flex-1 rounded-xl bg-orange-500 text-sm font-medium text-white transition-transform active:scale-[0.97] disabled:opacity-40">
               Deposit
             </button>
-            <button onClick={() => act("withdraw")} disabled={!publicKey} className="flex-1 rounded-lg bg-white/10 py-2.5 text-sm disabled:opacity-40">
+            <button onClick={() => act("withdraw")} disabled={!publicKey || !pos?.shares} className="min-h-11 flex-1 rounded-xl bg-white/10 text-sm transition-transform active:scale-[0.97] disabled:opacity-40">
               Withdraw
             </button>
           </div>
-          {!publicKey && <p className="text-xs text-slate-500">Connect a wallet to deposit.</p>}
+          {pos && pos.shares > 0 && <p className="text-xs text-slate-500 num">You can take out up to {fmtUsd(canTake)} now. The rest backs open cover.</p>}
+          {!publicKey && <p className="text-xs text-slate-500">Connect a wallet to deposit. Test USDC is free at the top of the page.</p>}
           {msg && <div className="text-xs text-slate-300">{msg}</div>}
         </div>
       </div>
