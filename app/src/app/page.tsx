@@ -8,6 +8,7 @@ import { PublicKey } from "@solana/web3.js";
 import Attribution from "@/components/Attribution";
 import More from "@/components/More";
 import FloorChart from "@/components/FloorChart";
+import { SlideToConfirm } from "@/components/ui";
 import { buyIxs, sendWith, walletFunds, fmtPrice, fmtUsd, pct, explorer, SignedQuote } from "@/lib/client";
 import { policyPda } from "@/lib/onchain";
 import { replay } from "@/lib/replay";
@@ -36,24 +37,12 @@ type Data = {
 const PICKS: [string, string][] = [["bonk", "BONK"], ["dogwifcoin", "WIF"], ["solana", "SOL"], ["nvidia-xstock", "NVDAx"], ["tether-gold-tokens", "Gold"]];
 const lengthWord = (t: number) => (t === 1 ? "1 day" : `${t} days`);
 
-/** The caption printed under a blank, like a field label on a paper form. */
-function Cap({ children }: { children: string }) {
-  return (
-    <span aria-hidden="true" className="pointer-events-none absolute left-1/2 top-[calc(100%+4px)] hidden -translate-x-1/2 whitespace-nowrap font-sans text-xs font-medium leading-none tracking-normal text-ink-3 md:block">
-      {children}
-    </span>
-  );
-}
 
-const BLANK =
-  "relative inline-block whitespace-nowrap rounded-[0.35em] bg-accent/[0.08] px-[0.22em] leading-[1.25] text-accent transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-accent/[0.14]";
-
-/** A blank in the sentence: a word you can change, shown as a blue pill. */
-function Blank({ cap, children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { cap: string }) {
+/** A word in the summary you can tap to jump to its control. */
+function Word({ children, onClick }: { children: React.ReactNode; onClick: () => void }) {
   return (
-    <button {...props} className={`${BLANK} active:bg-accent/[0.18]`}>
+    <button onClick={onClick} className="rounded-md text-accent underline decoration-accent/40 decoration-2 underline-offset-[5px] transition-colors hover:decoration-accent">
       {children}
-      <Cap>{cap}</Cap>
     </button>
   );
 }
@@ -72,7 +61,7 @@ function OnchainCheck({ d }: { d: Data }) {
   if (o.holders !== null) checks.push({ label: "Holders", value: o.holders.toLocaleString("en-US"), ok: null });
   if (o.ageDays !== null) checks.push({ label: "First pool", value: o.ageDays < 2 ? `${Math.round(o.ageDays * 24)} hours ago` : `${Math.round(o.ageDays)} days ago`, ok: null });
   return (
-    <section className="space-y-3 rounded-[22px] bg-surface p-5">
+    <section className="card space-y-3">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="font-display text-[18px] font-extrabold tracking-[-0.02em] text-ink">
           {d.coin.source === "onchain" ? `${d.coin.symbol} read from its pools` : `${d.coin.symbol} on Solana`}
@@ -233,7 +222,6 @@ export default function Home() {
     }
   }
   const saved = sel ? cover * sel.rate - price : 0;
-  const handleLabel = sel ? `−${floorPct}% · ${sel.ok ? fmtUsd(price) : "no cover"}` : "";
   const weekdayOnly = data?.group === "stock" || data?.group === "rwa";
 
   function edit() {
@@ -288,74 +276,55 @@ export default function Home() {
         ? "A crash that deep is too likely for the vault to cover."
         : q.reason ?? "";
   const chg = data?.coin.change24h ?? null;
+  const step = cover < 1000 ? 100 : cover < 10_000 ? 500 : 1000;
+  const bump = (d: number) => {
+    edit();
+    setAmount(Math.min(100_000, Math.max(10, Math.round((cover + d * step) / step) * step)));
+  };
 
   return (
-    <div className="space-y-6 pb-[calc(10rem+env(safe-area-inset-bottom))] lg:pb-0">
-      <section className="space-y-4">
-        {data && (
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink-2">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={data.coin.image} alt="" width={20} height={20} className="h-5 w-5 rounded-full" />
-            <span>{data.coin.name}</span>
-            <span className="font-semibold text-ink num">{fmtPrice(data.coin.price)}</span>
-            {chg !== null && <span className={`num ${chg < 0 ? "text-bad" : "text-good"}`}>{chg > 0 ? "+" : ""}{chg.toFixed(1)}% today</span>}
-          </div>
-        )}
-        {fromWallet && <p className="text-sm text-good">{fromWallet}</p>}
-        <h1 className="max-w-5xl text-[26px] font-bold leading-[1.6] tracking-[-0.025em] text-ink sm:text-[32px] md:text-[48px] md:leading-[1.75]">
-          Protect{" "}
-          <span className={`${BLANK} cursor-text focus-within:bg-accent/[0.16] focus-within:shadow-[inset_0_0_0_2px_rgb(47_91_255/0.55)]`}>
-          $<span className="inline-grid">
-          {/* An invisible copy of the number sizes the box to exactly what's typed. */}
-          <span aria-hidden="true" className="invisible col-start-1 row-start-1 whitespace-pre num">{coverText || "0"}</span>
-          <input
-            size={1}
-            aria-label="Amount to protect in US dollars"
-            inputMode="numeric"
-            enterKeyHint="done"
-            // Tapping the amount selects all of it, so typing replaces it.
-            onFocus={(e) => {
-              const el = e.currentTarget;
-              requestAnimationFrame(() => el.setSelectionRange(0, el.value.length));
-            }}
-            onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-            value={coverText}
-            onChange={(e) => {
-              edit();
-              const t = e.target.value.replace(/[^0-9]/g, "").slice(0, 6);
-              const n = Number(t);
-              setCoverText(t ? n.toLocaleString("en-US") : "");
-              if (n >= 1) setCover(n);
-            }}
-            className="col-start-1 row-start-1 w-full min-w-0 bg-transparent p-0 text-accent outline-none num focus-visible:outline-none"
-          />
-          </span>
-          <Cap>amount</Cap>
-          </span>{" "}
-          of{" "}
-          <Blank
-            cap="token"
-            aria-label="Change token"
-            aria-expanded={picker}
+    <div className="space-y-4 md:space-y-5">
+      {/* Token: tap to change it. */}
+      <section className="space-y-3 px-1">
+        <div className="flex items-center gap-3">
+          <button
             onClick={() => {
               setPicker((v) => !v);
               setQuery("");
             }}
+            aria-expanded={picker}
+            aria-label="Change token"
+            className="flex min-h-14 items-center gap-3 rounded-full bg-sunk py-1.5 pl-1.5 pr-4 transition-transform duration-150 active:scale-[0.98]"
           >
-            {loading ? "…" : sym || "a token"}
-          </Blank>{" "}
-          for{" "}
-          <Blank cap="length" aria-label="Change length" onClick={() => goTo("length-ctl")}>
-            {lengthWord(tenor)}
-          </Blank>
-          . If it falls more than{" "}
-          <Blank cap="floor" aria-label="Change floor" onClick={() => goTo("floor-range")}>
-            {floorPct}%
-          </Blank>
-          , I get paid.
-        </h1>
+            {data ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={data.coin.image} alt="" width={44} height={44} className="h-11 w-11 rounded-full bg-paper" />
+            ) : (
+              <span className="h-11 w-11 rounded-full bg-paper" />
+            )}
+            <span className="text-left">
+              <span className="block text-[17px] font-bold leading-tight text-ink">{loading ? "Loading…" : sym || "Pick a token"}</span>
+              <span className="block max-w-[9rem] truncate text-xs text-ink-3">{data?.coin.name ?? "Any Solana token"}</span>
+            </span>
+            <svg aria-hidden width="16" height="16" viewBox="0 0 16 16" fill="none" className={`ml-1 text-ink-3 transition-transform ${picker ? "rotate-180" : ""}`}>
+              <path d="m4 6 4 4 4-4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </button>
+          {data && (
+            <div className="ml-auto text-right">
+              <div className="text-[22px] font-bold leading-tight tracking-[-0.02em] text-ink num">{fmtPrice(data.coin.price)}</div>
+              {chg !== null && (
+                <div className={`text-sm font-semibold num ${chg < 0 ? "text-bad" : "text-good"}`}>
+                  {chg > 0 ? "+" : ""}
+                  {chg.toFixed(1)}% today
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
         {picker && (
-          <div className="card max-w-xl space-y-3">
+          <div className="sheet space-y-3 rounded-[28px] p-4">
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -371,9 +340,9 @@ export default function Home() {
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Name, symbol or mint address"
-                className="flex-1 rounded-full border border-line-strong bg-paper px-4 py-3 text-base outline-none focus:border-accent"
+                className="field min-w-0 flex-1"
               />
-              <button className="rounded-full bg-ink px-5 text-sm font-semibold text-paper transition-colors hover:bg-ink/85">Use</button>
+              <button className="btn-primary">Use</button>
             </form>
             <div className="flex flex-wrap gap-2">
               {PICKS.map(([id, label]) => (
@@ -384,47 +353,81 @@ export default function Home() {
                     setPicker(false);
                     load(id);
                   }}
-                  className="min-h-11 rounded-full bg-paper px-4 text-sm font-medium text-ink transition-colors hover:bg-sunk"
+                  className="chip"
                 >
                   {label}
                 </button>
               ))}
-              <Link href="/explore" className="flex min-h-11 items-center px-2 text-sm font-medium text-accent">
-                See every token →
+              <Link href="/explore" className="flex min-h-10 items-center px-2 text-sm font-semibold text-accent-ink">
+                All markets →
               </Link>
             </div>
           </div>
         )}
-        {!picker && <p className="text-sm text-ink-3">Tap a blue word to change it, or drag the floor on the chart.</p>}
+
+        {/* The plain-words version of the cover. Tap a green word to jump to its control. */}
+        <h1 className="text-[22px] font-bold leading-[1.45] tracking-[-0.02em] text-ink sm:text-[26px] md:text-[34px]">
+          Protect <Word onClick={() => goTo("amount-card")}>{fmtUsd(cover, 0)}</Word> of {sym || "a token"} for{" "}
+          <Word onClick={() => goTo("length-ctl")}>{lengthWord(tenor)}</Word>. If it falls more than{" "}
+          <Word onClick={() => goTo("floor-card")}>{floorPct}%</Word>, you get paid.
+        </h1>
+        {fromWallet && <p className="text-sm text-good">{fromWallet}</p>}
       </section>
 
-      {err && <div className="hidden rounded-2xl bg-bad/[0.08] px-4 py-3 text-sm text-bad lg:block">{err}</div>}
-      {loading && !data && <div className="text-sm text-ink-2">Reading a year of prices from CoinGecko…</div>}
+      {err && !data && <div className="rounded-2xl bg-bad/15 px-4 py-3 text-sm text-bad">{err}</div>}
+      {loading && !data && <div className="px-1 text-sm text-ink-2">Reading a year of prices from CoinGecko…</div>}
 
       {data && sel && (
         <>
-          <div className={`grid gap-5 lg:grid-cols-[1.55fr_1fr] lg:items-start transition-opacity ${loading ? "opacity-50" : ""}`}>
-            <div className="space-y-4 lg:pt-1">
+          <div className={`grid gap-4 lg:grid-cols-[1.5fr_1fr] lg:items-start transition-opacity ${loading ? "opacity-50" : ""}`}>
+            {/* The floor: drag the line on the chart. */}
+            <section id="floor-card" tabIndex={-1} className="card space-y-4 outline-none">
+              <div className="flex items-end justify-between gap-3">
+                <div>
+                  <p className="text-sm font-medium text-ink-2">Paid if {sym} falls more than</p>
+                  <div className="big text-[64px] text-ink md:text-[80px]">{floorPct}%</div>
+                </div>
+                <div className="pb-2 text-right text-sm text-ink-2 num">
+                  Below <span className="font-semibold text-ink">{fmtPrice(floorPx)}</span>
+                  <br />
+                  on {ends}
+                </div>
+              </div>
               <FloorChart
                 history={data.history}
                 price={data.coin.price}
                 tenor={tenor}
                 floorPct={floorPct}
+                limitPct={sel.limitDrop * 100}
+                cover={cover}
                 min={FLOOR_MIN}
                 max={FLOOR_MAX}
                 onFloor={(f) => {
                   edit();
                   setFloorPct(f);
                 }}
-                label={handleLabel}
                 windows={past?.windows ?? []}
                 symbol={sym}
               />
+              <div id="length-ctl" tabIndex={-1} role="group" aria-label="Length" className="flex gap-1 rounded-full bg-sunk p-1 outline-none">
+                {lengths.map((t) => (
+                  <button
+                    key={t}
+                    aria-pressed={tenor === t}
+                    onClick={() => {
+                      edit();
+                      setTenor(t);
+                    }}
+                    className={`min-h-11 flex-1 rounded-full text-sm font-semibold num transition-[background-color,color] duration-150 ${tenor === t ? "seg-on" : "text-ink-2 hover:text-ink"}`}
+                  >
+                    {t}d
+                  </button>
+                ))}
+              </div>
               {past && past.total > 0 && (
-                <p className="text-sm text-ink-2">
-                  <span className="mr-2 inline-block h-2.5 w-2.5 rounded-sm bg-bad/[0.2] align-middle" aria-hidden="true" />
-                  This cover would have paid in <span className="font-semibold text-ink num">{past.paid}</span> of the last{" "}
-                  {past.total} {past.unit}s
+                <p className="text-[13px] leading-relaxed text-ink-2">
+                  <span className="mr-1.5 inline-block h-2.5 w-2.5 rounded-sm bg-bad/25 align-middle" aria-hidden="true" />
+                  It would have paid in <span className="font-semibold text-ink num">{past.paid}</span> of the last {past.total} {past.unit}s
                   {past.best && (
                     <>
                       , most of all {fmtUsd(past.best.pay * cover, 0)} in the {past.unit} of{" "}
@@ -434,148 +437,159 @@ export default function Home() {
                   .
                 </p>
               )}
-              <Attribution what="Prices" />
-            </div>
+            </section>
 
-            <div className="space-y-3">
-              <div className="card space-y-1">
-                <p className="text-[15px] text-ink-2">Paid if {sym || "it"} falls more than</p>
-                <div className="font-display text-[44px] font-extrabold leading-none tracking-[-0.04em] text-ink num md:text-[56px] lg:text-[72px]">{floorPct}%</div>
-                <input
-                  id="floor-range"
-                  type="range"
-                  aria-label="Floor: how far it can fall before you get paid"
-                  min={FLOOR_MIN}
-                  max={FLOOR_MAX}
-                  step={1}
-                  value={floorPct}
-                  onChange={(e) => {
-                    edit();
-                    setFloorPct(Number(e.target.value));
-                  }}
-                  className="floor-range w-full"
-                />
-                <p className="text-sm text-ink-2 num">
-                  Below {fmtPrice(floorPx)} on {ends}
-                </p>
-              </div>
-
-              <div id="length-ctl" tabIndex={-1} role="group" aria-label="Length" className="flex gap-0.5 rounded-2xl bg-sunk p-1 outline-none">
-                {lengths.map((t) => (
-                  <button
-                    key={t}
-                    aria-pressed={tenor === t}
-                    onClick={() => {
-                      edit();
-                      setTenor(t);
-                    }}
-                    className={`min-h-11 flex-1 rounded-xl text-sm font-semibold num transition-[background-color,color,box-shadow] duration-150 ${
-                      tenor === t ? "bg-paper text-ink shadow-[0_1px_4px_rgb(13_15_20/0.12)]" : "text-ink-2 hover:text-ink"
-                    }`}
-                  >
-                    {t}d
+            <div className="space-y-4">
+              {/* The amount: a big number with − and + and quick picks. */}
+              <section id="amount-card" tabIndex={-1} className="card space-y-4 outline-none">
+                <p className="text-sm font-medium text-ink-2">Amount to protect</p>
+                <div className="flex items-center gap-2">
+                  <button onClick={() => bump(-1)} aria-label="Less" className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-sunk text-2xl font-semibold text-ink active:scale-95">
+                    −
                   </button>
-                ))}
-              </div>
+                  <label className="flex min-w-0 flex-1 items-baseline justify-center text-ink">
+                    <span className="big text-[40px] text-ink-3">$</span>
+                    <input
+                      aria-label="Amount to protect in US dollars"
+                      inputMode="numeric"
+                      enterKeyHint="done"
+                      onFocus={(e) => {
+                        const el = e.currentTarget;
+                        requestAnimationFrame(() => el.setSelectionRange(0, el.value.length));
+                      }}
+                      onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+                      value={coverText}
+                      onChange={(e) => {
+                        edit();
+                        const t = e.target.value.replace(/[^0-9]/g, "").slice(0, 6);
+                        const n = Number(t);
+                        setCoverText(t ? n.toLocaleString("en-US") : "");
+                        if (n >= 1) setCover(n);
+                      }}
+                      style={{ width: `${Math.max(1, coverText.length) * 0.62 + 0.1}em` }}
+                      className="big min-w-0 bg-transparent p-0 text-[56px] text-ink outline-none"
+                    />
+                  </label>
+                  <button onClick={() => bump(1)} aria-label="More" className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-sunk text-2xl font-semibold text-ink active:scale-95">
+                    +
+                  </button>
+                </div>
+                <div className="grid grid-cols-4 gap-2">
+                  {[100, 500, 1000, 5000].map((n) => (
+                    <button
+                      key={n}
+                      onClick={() => {
+                        edit();
+                        setAmount(n);
+                      }}
+                      className={`chip px-0 ${cover === n ? "seg-on" : ""}`}
+                    >
+                      ${n >= 1000 ? `${n / 1000}K` : n}
+                    </button>
+                  ))}
+                </div>
+                {sel.maxCoverUsd !== null && cover > sel.maxCoverUsd && (
+                  <p className="text-[13px] text-warn">The most you can protect on {sym} is {fmtUsd(sel.maxCoverUsd, 0)}.</p>
+                )}
+              </section>
 
-              <div className="fixed inset-x-0 bottom-0 z-10 border-t border-line bg-paper px-5 pb-[calc(0.9rem+env(safe-area-inset-bottom))] pt-3 shadow-[0_-8px_24px_-12px_rgb(13_15_20/0.15)] after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-[50vh] after:bg-paper lg:static lg:rounded-[22px] lg:border lg:p-5 lg:shadow-none lg:after:hidden">
+              {/* What you get back, and the buy. */}
+              <section className="dark-panel space-y-4 rounded-[28px] p-5 md:p-6">
                 {!sel.ok ? (
-                  <div className="flex items-center gap-3">
-                    <div className="min-w-0 flex-1">
-                      <p className="text-[15px] font-semibold text-ink">
-                        {closedToday ? `${sym} can be covered again on Monday` : data.refusal ? `${sym} can't be covered` : `Not offered at ${floorPct}% for ${lengthWord(tenor)}`}
-                      </p>
-                      <p className="text-[13px] leading-snug text-ink-2">
-                        {closedToday ? "Its market trades on weekdays, so cover is sold Monday to Friday and always ends on a trading day." : why(sel)}
-                      </p>
-                    </div>
+                  <div className="space-y-3">
+                    <p className="text-[17px] font-semibold text-ink">
+                      {closedToday ? `${sym} can be covered again on Monday` : data.refusal ? `${sym} can't be covered` : `Not offered at ${floorPct}% for ${lengthWord(tenor)}`}
+                    </p>
+                    <p className="text-sm leading-snug text-ink-2">
+                      {closedToday ? "Its market trades on weekdays, so cover is sold Monday to Friday and always ends on a trading day." : why(sel)}
+                    </p>
                     {closedToday ? (
                       <button
                         onClick={() => {
                           edit();
                           load("bonk");
                         }}
-                        className="min-h-12 shrink-0 rounded-full bg-ink px-5 text-[15px] font-bold text-paper transition-transform duration-150 active:scale-[0.97]"
+                        className="btn-accent w-full"
                       >
                         Try BONK
                       </button>
-                    ) : nearest && (
-                      <button
-                        onClick={() => {
-                          edit();
-                          setFloorPct(nearest.floorPct);
-                        }}
-                        className="min-h-12 shrink-0 rounded-full bg-ink px-5 text-[15px] font-bold text-paper transition-transform duration-150 active:scale-[0.97]"
-                      >
-                        Use {nearest.floorPct}%
-                      </button>
+                    ) : (
+                      nearest && (
+                        <button
+                          onClick={() => {
+                            edit();
+                            setFloorPct(nearest.floorPct);
+                          }}
+                          className="btn-accent w-full"
+                        >
+                          Use a {nearest.floorPct}% floor
+                        </button>
+                      )
                     )}
                   </div>
-                ) : needFunds ? (
-                  <div className="flex items-center gap-3">
-                    <div className="min-w-0 flex-1">
-                      <p className="text-[15px] font-semibold text-ink">
-                        {funds && funds.usdc < price ? `You need ${fmtUsd(price)} of test USDC` : "You need a little devnet SOL for the fee"}
-                      </p>
-                      <p className="text-[13px] leading-snug text-ink-2">It&apos;s free on devnet: 1,000 test USDC, plus SOL for fees.</p>
-                    </div>
-                    <button
-                      onClick={getTestFunds}
-                      disabled={fauceting}
-                      className="min-h-12 shrink-0 rounded-full bg-accent px-5 text-[15px] font-bold text-white transition-transform duration-150 active:scale-[0.97] disabled:opacity-50"
-                    >
-                      {fauceting ? "Sending…" : "Get test USDC"}
-                    </button>
-                  </div>
                 ) : (
-                  <div className="flex items-center gap-4">
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-baseline gap-2">
-                        <span className="font-display text-[26px] font-extrabold leading-tight tracking-[-0.03em] text-ink num lg:text-[30px]">{fmtUsd(price)}</span>
-                        {saved >= 0.01 && <s className="text-sm text-ink-3 num">{fmtUsd(cover * sel.rate)}</s>}
-                      </div>
-                      <p className="truncate text-[13px] text-ink-2 num">
-                        for {fmtUsd(cover, 0)} · up to {fmtUsd(back, 0)} back
+                  <>
+                    <div>
+                      <p className="text-sm text-ink-2">
+                        If {sym} ends below {fmtPrice(floorPx)} on {ends}, you get up to
                       </p>
+                      <div className="big text-[56px] text-accent md:text-[64px]">{fmtUsd(back, 0)}</div>
                     </div>
-                    <button
-                      onClick={publicKey ? buy : openConnect}
-                      disabled={!!busy || !usdcMint}
-                      className="min-h-13 shrink-0 rounded-full bg-accent px-7 text-base font-bold text-white transition-[transform,background-color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-accent-ink active:scale-[0.97] disabled:opacity-40"
-                    >
-                      {publicKey ? "Buy" : "Connect"}
-                    </button>
-                  </div>
+                    <div className="flex items-baseline justify-between border-t border-line pt-3 text-sm">
+                      <span className="text-ink-2">It costs</span>
+                      <span className="num">
+                        {saved >= 0.01 && <s className="mr-2 text-ink-3">{fmtUsd(cover * sel.rate)}</s>}
+                        <span className="text-[20px] font-bold text-ink">{fmtUsd(price)}</span>
+                      </span>
+                    </div>
+                    {saved >= 0.01 && streak ? (
+                      <p className="text-xs text-good">
+                        {Math.round(streak.discount * 100)}% no-claim discount: your last {streak.streak} {streak.streak === 1 ? "cover" : "covers"} ended without a payout.
+                      </p>
+                    ) : (
+                      <p className="text-xs text-ink-3">
+                        Each cover that ends without a payout takes {STREAK.perCover * 100}% off your next one, up to {STREAK.max * 100}%.
+                      </p>
+                    )}
+                    {!publicKey ? (
+                      <button onClick={openConnect} className="btn-accent w-full">
+                        Connect a wallet to buy
+                      </button>
+                    ) : needFunds ? (
+                      <div className="space-y-2">
+                        <p className="text-sm text-ink-2">
+                          {funds && funds.usdc < price ? `You need ${fmtUsd(price)} of test USDC.` : "You need a little devnet SOL for the fee."} It&apos;s free on devnet.
+                        </p>
+                        <button onClick={getTestFunds} disabled={fauceting} className="btn-accent w-full">
+                          {fauceting ? "Sending…" : "Get test USDC"}
+                        </button>
+                      </div>
+                    ) : done ? (
+                      <div className="space-y-2 rounded-2xl bg-green/20 p-4">
+                        <p className="text-[17px] font-bold text-ink">You&apos;re covered</p>
+                        <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                          <Link href="/policies" className="font-semibold text-accent underline">
+                            See your covers
+                          </Link>
+                          <a className="text-ink-2 underline" href={explorer("address", done.policy)} target="_blank" rel="noreferrer">
+                            On Solana
+                          </a>
+                        </div>
+                      </div>
+                    ) : (
+                      <SlideToConfirm label="Slide to buy cover" right={fmtUsd(price)} onConfirm={buy} disabled={!usdcMint} busy={busy} />
+                    )}
+                  </>
                 )}
-                {sel.ok && saved >= 0.01 && streak && (
-                  <p className="mt-1 text-xs text-good">
-                    {Math.round(streak.discount * 100)}% no-claim discount: your last {streak.streak} {streak.streak === 1 ? "cover" : "covers"} ended without a payout.
-                  </p>
-                )}
-                {busy && <p className="mt-1 text-xs text-ink-2">{busy}</p>}
-                {err && !busy && <p className="mt-1.5 text-[13px] leading-snug text-bad">{err}</p>}
-                {done && (
-                  <a className="mt-1 block text-sm font-medium text-good underline" href={explorer("address", done.policy)} target="_blank" rel="noreferrer">
-                    You&apos;re covered. See your policy on Solana
-                  </a>
-                )}
-              </div>
-              {sel.ok && (
-                <p className="hidden px-1 text-sm text-ink-2 lg:block">
-                  You get up to {fmtUsd(back, 0)} back in test USDC if {sym} ends below {fmtPrice(floorPx)} on {ends}.
-                  {sel.maxCoverUsd !== null && cover > sel.maxCoverUsd && <span className="text-warn"> The most you can protect on this token is {fmtUsd(sel.maxCoverUsd, 0)}.</span>}
-                </p>
-              )}
-              {!(saved >= 0.01) && (
-                <p className="hidden px-1 text-xs text-ink-3 lg:block">
-                  Each cover that ends without a payout takes {STREAK.perCover * 100}% off your next one, up to {STREAK.max * 100}%.
-                </p>
-              )}
+                {busy && <p className="text-xs text-ink-2">{busy}</p>}
+                {err && !busy && <p className="text-[13px] leading-snug text-bad">{err}</p>}
+              </section>
             </div>
           </div>
+
           {data.onchain && <OnchainCheck d={data} />}
           {weekdayOnly && (
-            <p className="text-xs text-ink-3">
+            <p className="px-1 text-xs text-ink-3">
               {data.coin.name} tracks an asset that trades on weekdays, so it gets 7 or 14-day cover, bought on a weekday, and is priced on its own history.
             </p>
           )}
@@ -634,6 +648,7 @@ export default function Home() {
               </div>
             </More>
           )}
+          <Attribution what="Prices" />
         </>
       )}
     </div>

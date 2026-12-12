@@ -44,7 +44,7 @@ type Proof = {
   calibrationPayout: { textbook: Cal[]; fhs: Cal[]; parachute: Cal[] };
 };
 
-const C = { tb: "#8b90a0", fhs: "#5b6070", para: "#2f5bff", actual: "#0d0f14" };
+const C = { tb: "#8b90a0", fhs: "#625e56", para: "#1f7a4d", actual: "#151412" };
 const GROUP_LABEL: Record<string, string> = {
   all: "All",
   "1d": "1-day",
@@ -82,12 +82,12 @@ function CalChart({
             data={data}
             margin={{ left: -12, right: 4, top: 4, bottom: 0 }}
           >
-            <CartesianGrid stroke="#eceef3" vertical={false} />
-            <XAxis dataKey="decile" tick={{ fill: "#5b6070", fontSize: 11 }} />
-            <YAxis tick={{ fill: "#5b6070", fontSize: 11 }} unit="%" />
+            <CartesianGrid stroke="#ddd6c8" vertical={false} />
+            <XAxis dataKey="decile" tick={{ fill: "#625e56", fontSize: 11 }} />
+            <YAxis tick={{ fill: "#625e56", fontSize: 11 }} unit="%" />
             <Tooltip
               contentStyle={{
-                background: "#ffffff",
+                background: "#f8f5ee",
                 border: "1px solid #dfe2ea",
                 fontSize: 12,
               }}
@@ -234,30 +234,30 @@ export default function ProofPage() {
               data={fair}
               margin={{ left: -20, right: 4, top: 4, bottom: 0 }}
             >
-              <CartesianGrid stroke="#eceef3" vertical={false} />
+              <CartesianGrid stroke="#ddd6c8" vertical={false} />
               <XAxis
                 dataKey="group"
-                tick={{ fill: "#5b6070", fontSize: 11 }}
+                tick={{ fill: "#625e56", fontSize: 11 }}
                 tickLine={false}
                 axisLine={false}
               />
               <YAxis
                 domain={[0, 1.2]}
                 ticks={[0, 0.5, 1]}
-                tick={{ fill: "#5b6070", fontSize: 11 }}
+                tick={{ fill: "#625e56", fontSize: 11 }}
                 tickLine={false}
                 axisLine={false}
               />
               <Tooltip
                 contentStyle={{
-                  background: "#ffffff",
+                  background: "#f8f5ee",
                   border: "1px solid #dfe2ea",
                   fontSize: 12,
                 }}
                 formatter={(v) => Number(v).toFixed(2)}
               />
               <Legend wrapperStyle={{ fontSize: 12 }} />
-              <ReferenceLine y={1} stroke="#0d0f14" strokeDasharray="4 4" />
+              <ReferenceLine y={1} stroke="#151412" strokeDasharray="4 4" />
               <Bar
                 dataKey="tb"
                 name="Textbook"

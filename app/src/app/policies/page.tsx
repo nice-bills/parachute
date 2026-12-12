@@ -46,6 +46,7 @@ export default function Policies() {
   const [names, setNames] = useState<Record<string, string>>({});
   const [now, setNow] = useState(0);
   const [full, setFull] = useState(false);
+  const [sharing, setSharing] = useState<P | null>(null);
 
   const load = useCallback(async () => {
     const v = await fetch("/api/vault").then((r) => r.json());
@@ -115,55 +116,64 @@ export default function Policies() {
   }
 
   const list = mine && publicKey ? all.filter((p) => p.owner === publicKey.toBase58()) : all;
-  const status = (p: P) =>
+  const ended = (p: P) => p.status !== "Open";
+  const days = (p: P) => {
+    const s = p.expiry - p.start;
+    return s >= 86_400 ? `${Math.round(s / 86_400)} days` : `${Math.max(1, Math.round(s / 3600))} hours`;
+  };
+  const action = (p: P) =>
     p.status === "Open" && now > 0 && p.expiry * 1000 <= now ? (
-      <button onClick={() => settle(p)} disabled={busy === p.address} className="btn-accent min-h-9 px-4 text-[13px]">
+      <button onClick={() => settle(p)} disabled={busy === p.address} className="btn-accent min-h-11 w-full">
         {busy === p.address ? "Settling…" : "Settle now"}
       </button>
-    ) : p.status === "Paid out" ? (
-      <Pill tone="good">Paid {fmtUsd(p.payout)}</Pill>
-    ) : p.status === "Sold back" ? (
-      <Pill>Sold back for {fmtUsd(p.payout)}</Pill>
     ) : p.status === "Open" && offer?.address === p.address ? (
-      <span className="flex items-center gap-2">
-        <button onClick={() => setOffer(null)} className="text-[13px] font-semibold text-ink-2 hover:text-ink">
+      <div className="flex gap-2">
+        <button onClick={() => setOffer(null)} className="btn-quiet min-h-11 flex-1">
           Keep it
         </button>
-        <button onClick={() => sell(offer)} disabled={busy === p.address} className="btn-accent min-h-9 px-4 text-[13px]">
+        <button onClick={() => sell(offer)} disabled={busy === p.address} className="btn-accent min-h-11 flex-1">
           {busy === p.address ? "Selling…" : `Sell for ${fmtUsd(offer.offer)}`}
         </button>
-      </span>
-    ) : p.status === "Open" ? (
-      <span className="flex items-center justify-end gap-2">
-        <Pill tone="accent">{left(p.expiry, now)}</Pill>
-        {publicKey && p.owner === publicKey.toBase58() && (
-          <button onClick={() => askOffer(p)} disabled={busy === p.address} className="btn-quiet min-h-9 px-3 text-[13px]">
-            {busy === p.address ? "Pricing…" : "Sell back"}
-          </button>
-        )}
-      </span>
-    ) : (
-      <Pill>Ended, no payout</Pill>
-    );
-  const paidTotal = all.reduce((t, p) => t + (p.payout || 0), 0);
+      </div>
+    ) : p.status === "Open" && publicKey && p.owner === publicKey.toBase58() ? (
+      <button onClick={() => askOffer(p)} disabled={busy === p.address} className="btn-quiet min-h-11 w-full">
+        {busy === p.address ? "Pricing…" : "Sell it back now"}
+      </button>
+    ) : ended(p) ? (
+      <button onClick={() => setSharing(p)} className="btn-quiet min-h-11 w-full gap-2">
+        <svg aria-hidden width="16" height="16" viewBox="0 0 16 16" fill="none">
+          <path d="M8 10V2m0 0L5 5m3-3 3 3M3 9v4h10V9" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+        Share
+      </button>
+    ) : null;
+  const paidTotal = all.reduce((t, p) => t + (p.status === "Paid out" ? p.payout || 0 : 0), 0);
   const open = all.filter((p) => p.status === "Open").length;
   return (
-    <div className="space-y-8">
-      <PageHead
-        title="Policies"
-        lede={`Every policy sold, read live from Solana. ${open} open, ${fmtUsd(paidTotal, 0)} paid out so far.`}
-      >
-        <div className="flex flex-wrap gap-2">
-          {publicKey && (
-            <Segmented label="Whose policies" options={["All", "Mine"] as const} value={mine ? "Mine" : "All"} onChange={(o) => setMine(o === "Mine")} />
-          )}
-          <Segmented label="How much to show" options={["Simple", "Details"] as const} value={full ? "Details" : "Simple"} onChange={(o) => setFull(o === "Details")} />
+    <div className="space-y-4">
+      <PageHead title="Covers" lede="Every cover sold, read live from Solana." />
+      <div className="grid grid-cols-2 gap-3">
+        <div className="card">
+          <div className="text-sm text-ink-2">Open now</div>
+          <div className="big text-[52px] text-ink">{open}</div>
         </div>
-      </PageHead>
-      {msg && <div role="status" className="rounded-2xl bg-surface px-4 py-3 text-sm text-ink">{msg}</div>}
+        <div className="card">
+          <div className="text-sm text-ink-2">Paid out</div>
+          <div className="big text-[52px] text-accent">{fmtUsd(paidTotal, 0)}</div>
+        </div>
+      </div>
+      <div className="flex flex-wrap gap-2 px-1">
+        {publicKey && <Segmented label="Whose covers" options={["All", "Mine"] as const} value={mine ? "Mine" : "All"} onChange={(o) => setMine(o === "Mine")} />}
+        <Segmented label="How much to show" options={["Simple", "Details"] as const} value={full ? "Details" : "Simple"} onChange={(o) => setFull(o === "Details")} />
+      </div>
+      {msg && (
+        <div role="status" className="card py-4 text-sm">
+          {msg}
+        </div>
+      )}
       {offer && (
-        <div role="status" className="space-y-1 rounded-2xl bg-surface px-4 py-3 text-sm">
-          <p className="text-ink">
+        <div role="status" className="card space-y-1 py-4 text-sm">
+          <p>
             The vault will buy your {offer.symbol} cover back for <span className="font-semibold num">{fmtUsd(offer.offer)}</span>. You paid{" "}
             <span className="num">{fmtUsd(offer.premium)}</span>.
           </p>
@@ -177,81 +187,116 @@ export default function Policies() {
         </div>
       )}
 
-      <div className="space-y-2 md:hidden">
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         {list.map((p) => (
-          <div key={p.address} className="rounded-[22px] bg-surface p-4">
+          <article key={p.address} className="card space-y-3">
             <div className="flex items-center justify-between gap-3">
               <div className="min-w-0">
-                <a className="font-semibold text-ink" href={explorer("address", p.address)} target="_blank" rel="noreferrer">
+                <a className="text-[17px] font-bold text-ink hover:underline" href={explorer("address", p.address)} target="_blank" rel="noreferrer">
                   {names[p.mint] ?? short(p.mint)}
                 </a>
-                <div className="text-[13px] text-ink-2 num">
-                  {fmtUsd(p.cover, 0)} for {Math.round((p.expiry - p.start) / 86400)} days
-                </div>
+                <div className="text-[13px] text-ink-2 num">{days(p)} of cover</div>
               </div>
-              {status(p)}
+              {p.status === "Paid out" ? (
+                <Pill tone="good">Paid out</Pill>
+              ) : p.status === "Sold back" ? (
+                <Pill>Sold back</Pill>
+              ) : p.status === "Open" ? (
+                <Pill tone="accent">{left(p.expiry, now)}</Pill>
+              ) : (
+                <Pill>Ended</Pill>
+              )}
+            </div>
+            <div>
+              <div className="text-xs text-ink-3">
+                {p.status === "Paid out" ? "Paid to the wallet" : p.status === "Sold back" ? "Sold back for" : "Protected"}
+              </div>
+              <div className={`big text-[44px] ${p.status === "Paid out" ? "text-accent" : "text-ink"}`}>
+                {p.status === "Paid out" ? `+${fmtUsd(p.payout)}` : p.status === "Sold back" ? fmtUsd(p.payout) : fmtUsd(p.cover, 0)}
+              </div>
+              <div className="text-[13px] text-ink-2 num">
+                {p.status === "Open" ? `Paid if it ends below ${fmtPrice(p.floor)}` : p.status === "Expired, no payout" ? `It stayed above ${fmtPrice(p.floor)}` : `Cost ${fmtUsd(p.premium)}`}
+              </div>
             </div>
             {full && (
-              <div className="mt-3 grid grid-cols-2 gap-y-1 border-t border-paper pt-3 text-[13px] num">
-                <span className="text-ink-2">Paid</span>
+              <div className="grid grid-cols-2 gap-y-1 border-t border-line pt-3 text-[13px] num">
+                <span className="text-ink-2">Protected</span>
+                <span className="text-right">{fmtUsd(p.cover, 0)}</span>
+                <span className="text-ink-2">Cost</span>
                 <span className="text-right">{fmtUsd(p.premium)}</span>
                 <span className="text-ink-2">Bought at</span>
                 <span className="text-right">{fmtPrice(p.s0)}</span>
                 <span className="text-ink-2">Floor</span>
                 <span className="text-right">{fmtPrice(p.floor)}</span>
+                {p.settlePrice > 0 && (
+                  <>
+                    <span className="text-ink-2">Settled at</span>
+                    <span className="text-right">{fmtPrice(p.settlePrice)}</span>
+                  </>
+                )}
                 <span className="text-ink-2">Ends</span>
                 <span className="text-right">{new Date(p.expiry * 1000).toLocaleString("en", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</span>
               </div>
             )}
-          </div>
+            {action(p)}
+          </article>
         ))}
-        {!list.length && <p className="rounded-[22px] bg-surface p-8 text-center text-sm text-ink-3">No policies yet.</p>}
       </div>
-
-      <div className="hidden overflow-x-auto rounded-[22px] bg-surface md:block">
-        <table className="w-full text-sm num">
-          <thead className="text-left text-xs text-ink-3">
-            <tr>
-              <th className="p-4 font-normal">Token</th>
-              <th className="p-4 text-right font-normal">Protected</th>
-              {full && <th className="p-4 text-right font-normal">Paid</th>}
-              {full && <th className="p-4 text-right font-normal">Bought at</th>}
-              {full && <th className="p-4 text-right font-normal">Floor</th>}
-              {full && <th className="p-4 text-right font-normal">Ends</th>}
-              <th className="p-4 text-right font-normal">Status</th>
-            </tr>
-          </thead>
-          <tbody>
-            {list.map((p) => (
-              <tr key={p.address} className="border-t border-paper">
-                <td className="p-4">
-                  <a className="font-semibold text-ink hover:underline" href={explorer("address", p.address)} target="_blank" rel="noreferrer">
-                    {names[p.mint] ?? short(p.mint)}
-                  </a>
-                  <span className="ml-2 text-xs text-ink-3">{Math.round((p.expiry - p.start) / 86400)}-day</span>
-                </td>
-                <td className="p-4 text-right">{fmtUsd(p.cover, 0)}</td>
-                {full && <td className="p-4 text-right">{fmtUsd(p.premium)}</td>}
-                {full && <td className="p-4 text-right">{fmtPrice(p.s0)}</td>}
-                {full && <td className="p-4 text-right">{fmtPrice(p.floor)}</td>}
-                {full && <td className="p-4 text-right">{new Date(p.expiry * 1000).toLocaleString()}</td>}
-                <td className="p-4 text-right">{status(p)}</td>
-              </tr>
-            ))}
-            {!list.length && (
-              <tr>
-                <td colSpan={full ? 7 : 3} className="p-8 text-center text-ink-3">
-                  No policies yet.
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-      <p className="text-xs text-ink-3">
-        Before it ends, the owner can sell a policy back to the vault at a price signed from CoinGecko&apos;s price now. Anyone can settle a policy once it ends. It settles on the average CoinGecko price over its last hours, and the program
-        checks the signed price before it pays.
+      {!list.length && <p className="card p-8 text-center text-sm text-ink-3">No covers yet.</p>}
+      <p className="px-2 text-xs text-ink-3">
+        Before it ends, the owner can sell a cover back to the vault at a price signed from CoinGecko&apos;s price now. Anyone can settle a cover once it ends. It settles on the
+        average CoinGecko price over its last hours, and the program checks the signed price before it pays.
       </p>
+      {sharing && <ShareSheet p={sharing} name={names[sharing.mint] ?? "token"} onClose={() => setSharing(null)} />}
+    </div>
+  );
+}
+
+/** The share card for a cover that ended: the picture comes from the chain, so it can't be dressed up. */
+function ShareSheet({ p, name, onClose }: { p: P; name: string; onClose: () => void }) {
+  const src = `/api/share/${p.address}`;
+  const [note, setNote] = useState<string | null>(null);
+  const [working, setWorking] = useState(false);
+  const text =
+    p.status === "Paid out" ? `${name} fell and Parachute paid me ${fmtUsd(p.payout)}.` : p.status === "Sold back" ? `Sold my ${name} cover back for ${fmtUsd(p.payout)}.` : `My ${name} cover ended. No payout needed.`;
+
+  async function share() {
+    setWorking(true);
+    setNote(null);
+    try {
+      const blob = await fetch(src).then((r) => r.blob());
+      const file = new File([blob], `parachute-${name.toLowerCase()}.png`, { type: "image/png" });
+      if (navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ files: [file], text });
+      } else {
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = file.name;
+        a.click();
+        setNote("Saved the picture to your downloads.");
+      }
+    } catch (e) {
+      if ((e as Error).name !== "AbortError") setNote("Couldn't share it. Press and hold the picture to save it.");
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-3 sm:items-center" onClick={onClose} role="dialog" aria-modal="true" aria-label="Share this cover">
+      <div className="sheet w-full max-w-sm space-y-3 rounded-[32px] bg-surface p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]" onClick={(e) => e.stopPropagation()}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={src} alt={text} width={1160} height={1300} className="h-auto w-full rounded-[24px] bg-sunk" />
+        <div className="flex gap-2">
+          <button onClick={onClose} className="btn-quiet flex-1">
+            Close
+          </button>
+          <button onClick={share} disabled={working} className="btn-accent flex-1">
+            {working ? "Getting it…" : "Share"}
+          </button>
+        </div>
+        {note && <p className="px-2 text-center text-xs text-ink-2">{note}</p>}
+      </div>
     </div>
   );
 }

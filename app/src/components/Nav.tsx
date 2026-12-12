@@ -1,25 +1,37 @@
 "use client";
+// The top bar on black, and on phones a dark pill tab bar pinned to the bottom of the screen.
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { ReactNode, useState } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { ConnectButton } from "./WalletConnect";
 
+const I = ({ d }: { d: ReactNode }) => (
+  <svg aria-hidden width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    {d}
+  </svg>
+);
 
-const LINKS = [
-  ["/", "Get cover"],
-  ["/wallet", "Wallet"],
-  ["/explore", "Explore"],
+/** The five main places: in the phone tab bar and the desktop top bar. */
+const TABS: [string, string, ReactNode][] = [
+  ["/", "Cover", <I key="c" d={<><path d="M3.5 11a8.5 6.5 0 0 1 17 0Z" /><path d="M4 11l8 9 8-9M12 11v9" /></>} />],
+  ["/explore", "Markets", <I key="m" d={<><path d="M5 19V11M10 19V6M15 19v-5M20 19V9" /></>} />],
+  ["/wallet", "Wallet", <I key="w" d={<><rect x="3" y="6" width="18" height="13" rx="3" /><path d="M16 12.5h2M3 9.5h18" /></>} />],
+  ["/policies", "Covers", <I key="p" d={<><rect x="5" y="3.5" width="14" height="17" rx="2.5" /><path d="M9 8.5h6M9 12h6M9 15.5h3" /></>} />],
+  ["/vault", "Vault", <I key="v" d={<><path d="M4 10l8-5 8 5" /><path d="M5.5 10v8M10 10v8M14 10v8M18.5 10v8M4 19.5h16" /></>} />],
+];
+/** Everything else, behind the menu. */
+const MORE: [string, string][] = [
   ["/report", "This week"],
-  ["/policies", "Policies"],
-  ["/vault", "Vault"],
   ["/proof", "Proof"],
-] as const;
+  ["/red-team", "Try to cheat it"],
+];
 
 export default function Nav() {
   const path = usePathname();
   const { publicKey } = useWallet();
   const [msg, setMsg] = useState<string | null>(null);
+  const [menu, setMenu] = useState(false);
   async function faucet() {
     if (!publicKey) return setMsg("Connect a wallet first.");
     setMsg("Minting 1,000 test USDC…");
@@ -27,79 +39,100 @@ export default function Nav() {
     setMsg(r.error ? r.error : `Sent 1,000 test USDC${r.sol ? " and 0.02 test SOL for fees" : ""}.`);
     setTimeout(() => setMsg(null), 6000);
   }
-  const [menu, setMenu] = useState(false);
+  const on = (href: string) => (href === "/" ? path === "/" : path.startsWith(href));
+
   return (
-    <header className="sticky top-0 z-20 bg-paper/85 backdrop-blur">
-      <div className="mx-auto max-w-6xl px-4 md:px-5 h-16 flex items-center gap-3 md:gap-6">
-        <Link href="/" className="flex items-center gap-2 text-lg font-extrabold tracking-[-0.02em] text-ink whitespace-nowrap">
-          <svg aria-hidden width="20" height="20" viewBox="0 0 20 20" fill="none" className="text-accent">
-            <path d="M2 9a8 6 0 0 1 16 0Z" fill="currentColor" />
-            <path d="M2.5 9 10 17l7.5-8M10 9v8" stroke="currentColor" strokeWidth="1.25" strokeLinejoin="round" />
-          </svg>
-          Parachute
-          <span className="ml-1 hidden sm:inline text-xs font-normal text-ink-3">Devnet</span>
-        </Link>
-        <nav className="hidden md:flex gap-1 text-sm">
-          {LINKS.map(([href, label]) => (
-            <Link
-              key={href}
-              href={href}
-              className={`whitespace-nowrap rounded-full px-3.5 py-1.5 font-medium transition-colors duration-150 ${path === href ? "bg-surface text-ink" : "text-ink-2 hover:text-ink"}`}
-            >
-              {label}
-            </Link>
-          ))}
-        </nav>
-        <div className="ml-auto flex items-center gap-2 md:gap-3">
-          <button
-            onClick={faucet}
-            className="hidden md:block whitespace-nowrap rounded-full bg-surface px-3.5 py-2 text-sm font-medium text-ink-2 hover:bg-sunk hover:text-ink"
-          >
-            Get test USDC
-          </button>
-          <ConnectButton />
-          <button
-            onClick={() => setMenu(!menu)}
-            aria-label={menu ? "Close menu" : "Open menu"}
-            aria-expanded={menu}
-            className="md:hidden flex h-10 w-10 items-center justify-center rounded-full bg-surface text-ink"
-          >
-            {menu ? (
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M6 6l12 12M18 6L6 18" />
-              </svg>
-            ) : (
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M4 7h16M4 12h16M4 17h16" />
-              </svg>
-            )}
-          </button>
+    <>
+      <header className="sticky top-0 z-30 bg-paper/90 backdrop-blur-md">
+        <div className="mx-auto flex h-16 max-w-6xl items-center gap-3 px-4 md:gap-6 md:px-6">
+          <Link href="/" className="flex items-center gap-2 whitespace-nowrap text-[19px] font-extrabold tracking-[-0.03em] text-ink">
+            <svg aria-hidden width="22" height="22" viewBox="0 0 20 20" fill="none">
+              <path d="M2 9a8 6 0 0 1 16 0Z" fill="currentColor" />
+              <path d="M2.5 9 10 17l7.5-8M10 9v8" stroke="currentColor" strokeWidth="1.25" strokeLinejoin="round" />
+            </svg>
+            Parachute
+            <span className="ml-0.5 rounded-full bg-sunk px-2 py-0.5 text-[11px] font-semibold tracking-normal text-ink-2">Devnet</span>
+          </Link>
+          <nav className="hidden gap-1 rounded-full bg-sunk p-1 text-sm md:flex">
+            {TABS.map(([href, label]) => (
+              <Link
+                key={href}
+                href={href}
+                className={`whitespace-nowrap rounded-full px-4 py-1.5 font-semibold transition-colors duration-150 ${on(href) ? "seg-on" : "text-ink-2 hover:text-ink"}`}
+              >
+                {label}
+              </Link>
+            ))}
+          </nav>
+          <div className="ml-auto flex items-center gap-2">
+            <ConnectButton />
+            <div className="relative">
+              <button
+                onClick={() => setMenu(!menu)}
+                aria-label={menu ? "Close menu" : "More pages"}
+                aria-expanded={menu}
+                className="flex h-10 w-10 items-center justify-center rounded-full bg-sunk text-ink transition-transform active:scale-95"
+              >
+                {menu ? (
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <path d="M6 6l12 12M18 6L6 18" />
+                  </svg>
+                ) : (
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+                    <circle cx="5" cy="12" r="1.8" />
+                    <circle cx="12" cy="12" r="1.8" />
+                    <circle cx="19" cy="12" r="1.8" />
+                  </svg>
+                )}
+              </button>
+              {menu && (
+                <div className="sheet absolute right-0 top-[calc(100%+8px)] z-40 w-56 rounded-3xl bg-surface p-2 shadow-[0_24px_60px_-20px_rgb(0_0_0/0.7)]">
+                  {MORE.map(([href, label]) => (
+                    <Link
+                      key={href}
+                      href={href}
+                      onClick={() => setMenu(false)}
+                      className={`block rounded-2xl px-4 py-3 text-[15px] font-semibold ${on(href) ? "bg-sunk text-ink" : "text-ink hover:bg-sunk"}`}
+                    >
+                      {label}
+                    </Link>
+                  ))}
+                  <button
+                    onClick={() => {
+                      faucet();
+                      setMenu(false);
+                    }}
+                    className="mt-1 w-full rounded-2xl bg-sunk px-4 py-3 text-left text-[15px] font-semibold text-ink"
+                  >
+                    Get test USDC
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
         </div>
-      </div>
-      {msg && <div className="text-center text-sm py-2 bg-accent/[0.1] text-accent-ink">{msg}</div>}
-      {menu && (
-        <nav className="md:hidden border-t border-line px-4 py-3 space-y-1 text-base">
-          {LINKS.map(([href, label]) => (
-            <Link
-              key={href}
-              href={href}
-              onClick={() => setMenu(false)}
-              className={`block rounded-2xl px-4 py-3 font-medium ${path === href ? "bg-surface text-ink" : "text-ink-2"}`}
-            >
-              {label}
-            </Link>
-          ))}
-          <button
-            onClick={() => {
-              faucet();
-              setMenu(false);
-            }}
-            className="mt-2 w-full rounded-2xl bg-surface px-4 py-3 text-left font-medium text-ink-2"
+        {msg && <div className="bg-sunk py-2 text-center text-sm text-ink">{msg}</div>}
+      </header>
+
+      {/* Phones: the tab bar, floating over the bottom of the page. */}
+      <nav
+        aria-label="Main"
+        className="fixed inset-x-3 bottom-[calc(0.6rem+env(safe-area-inset-bottom))] z-30 flex rounded-full bg-sunk/95 p-1.5 shadow-[0_12px_40px_-8px_rgb(0_0_0/0.8)] backdrop-blur-md md:hidden"
+      >
+        {TABS.map(([href, label, icon]) => (
+          <Link
+            key={href}
+            href={href}
+            aria-current={on(href) ? "page" : undefined}
+            className={`flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 rounded-full text-[11px] font-semibold transition-colors duration-150 ${
+              on(href) ? "seg-on" : "text-ink-2"
+            }`}
           >
-            Get test USDC
-          </button>
-        </nav>
-      )}
-    </header>
+            {icon}
+            {label}
+          </Link>
+        ))}
+      </nav>
+    </>
   );
 }

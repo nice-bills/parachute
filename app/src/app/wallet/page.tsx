@@ -323,7 +323,7 @@ export default function WalletPage() {
         lede="Pick one length and one floor. Each token is priced on its own CoinGecko history, then the past year is replayed on all of them together, because tokens tend to fall on the same days."
       />
 
-      <section className="space-y-3 rounded-3xl bg-surface p-4 md:p-5">
+      <section className="space-y-3 card">
         <div className="flex flex-wrap items-center gap-2">
           {publicKey ? (
             <button onClick={() => fromHoldings(publicKey, "wallet")} className={source?.kind === "wallet" ? "btn-accent" : "btn-quiet"}>
@@ -372,7 +372,7 @@ export default function WalletPage() {
         {loading && <p className="text-sm text-ink-2">{loading}</p>}
         {err && <p className="text-sm text-bad">{err}</p>}
 
-        <ul className="divide-y divide-sunk overflow-hidden rounded-3xl bg-surface">
+        <ul className="divide-y divide-sunk overflow-hidden card p-0 md:p-0">
           {view.map(({ r, q, why, cover, ok, premium }) => (
             <li key={r.id} className="flex flex-wrap items-center gap-3 px-4 py-3 md:flex-nowrap">
               <input
@@ -431,7 +431,7 @@ export default function WalletPage() {
         </ul>
       </section>
 
-      <section className="space-y-4 rounded-3xl bg-surface p-4 md:p-6">
+      <section className="space-y-4 card">
         <div className="grid gap-3 sm:grid-cols-3">
           <Stat label="Covered" value={fmtUsd(totalCover, 0)} sub={`${chosen.length} token${chosen.length === 1 ? "" : "s"}`} />
           <Stat label="You pay" value={fmtUsd(totalPremium)} sub={totalCover ? `${pct(totalPremium / totalCover)} of the cover` : undefined} />

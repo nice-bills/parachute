@@ -153,7 +153,7 @@ export default function Vault() {
               <p className="mt-1 text-sm text-ink-2">Take it out any time, apart from what backs open cover.</p>
             </div>
           )}
-          <label className="flex min-h-14 items-center gap-1 rounded-2xl bg-paper px-4 focus-within:shadow-[inset_0_0_0_2px_rgb(47_91_255/0.55)]">
+          <label className="flex min-h-14 items-center gap-1 rounded-2xl bg-paper px-4 focus-within:shadow-[inset_0_0_0_2px_rgb(31_122_77/0.55)]">
             <span className="font-display text-2xl font-extrabold text-ink-3">$</span>
             <input
               aria-label="Amount in US dollars"

@@ -65,8 +65,8 @@ function ConnectSheet({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-labelledby="connect-title">
-      <button aria-label="Close" onClick={onClose} className="absolute inset-0 bg-ink/30 backdrop-blur-[2px]" />
-      <div className="relative w-full max-w-sm rounded-t-[26px] bg-paper p-5 pb-[max(20px,env(safe-area-inset-bottom))] shadow-[0_24px_60px_-20px_rgb(13_15_20/0.35)] sm:rounded-[26px]">
+      <button aria-label="Close" onClick={onClose} className="absolute inset-0 bg-black/70 backdrop-blur-[2px]" />
+      <div className="sheet relative w-full max-w-sm rounded-t-[30px] bg-surface p-5 pb-[max(20px,env(safe-area-inset-bottom))] shadow-[0_24px_60px_-20px_rgb(13_15_20/0.35)] sm:rounded-[30px]">
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2 id="connect-title" className="font-display text-2xl font-extrabold tracking-[-0.02em] text-ink">Connect a wallet</h2>
@@ -83,7 +83,7 @@ function ConnectSheet({ onClose }: { onClose: () => void }) {
                 <button
                   onClick={() => choose(w.adapter.name)}
                   disabled={!!picked && connecting}
-                  className="flex min-h-14 w-full items-center gap-3 rounded-2xl bg-surface px-3 py-2.5 text-left transition-[transform,border-color] duration-150 hover:bg-sunk active:scale-[0.98] disabled:opacity-60"
+                  className="flex min-h-14 w-full items-center gap-3 rounded-2xl bg-paper px-3 py-2.5 text-left transition-[transform,border-color] duration-150 hover:bg-sunk active:scale-[0.98] disabled:opacity-60"
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={w.adapter.icon} alt="" width={32} height={32} className="h-8 w-8 rounded-lg" />

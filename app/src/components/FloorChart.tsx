@@ -1,10 +1,11 @@
 "use client";
-// The price chart you pick your floor on. The past sits on the left, with every past
-// stretch your cover would have paid shaded in. The right part is the cover you're
-// about to buy: drag anywhere in it (or the handle, or use the arrow keys) to set the
-// floor to any whole percent between the lowest and highest Parachute offers.
-import { useEffect, useMemo, useRef, useState } from "react";
-import { fmtPrice } from "@/lib/client";
+// The price chart you set your floor on. The past is on the left, with every past stretch
+// your cover would have paid shaded in. The right part is the cover you're about to buy:
+// drag the black floor pill (or anywhere in that part, or use the arrow keys) to set the
+// floor to any whole percent Parachute offers. The hatched band is what the cover protects,
+// and the green tags say what it pays if the price ends that far down.
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { fmtPrice, fmtUsd } from "@/lib/client";
 import type { ReplayWindow } from "@/lib/replay";
 
 type Props = {
@@ -12,21 +13,23 @@ type Props = {
   price: number;
   tenor: number;
   floorPct: number; // the selected floor, e.g. 12 for −12%
+  limitPct: number; // where the payout stops growing, e.g. 44 for −44%
   min: number;
   max: number;
   onFloor: (pct: number) => void;
-  label: string; // label for the selected floor, e.g. "−12% · $27.25"
+  cover: number;
   windows: ReplayWindow[];
   symbol: string;
 };
 
-const PAD_T = 16;
-const PAD_B = 24;
+const PAD_T = 14;
+const PAD_B = 22;
 
-export default function FloorChart({ history, price, tenor, floorPct, min, max, onFloor, label, windows, symbol }: Props) {
+export default function FloorChart({ history, price, tenor, floorPct, limitPct, min, max, onFloor, cover, windows, symbol }: Props) {
   const box = useRef<HTMLDivElement>(null);
-  const [w, setW] = useState(720);
-  const [h, setH] = useState(300);
+  const hatchId = useId().replace(/:/g, "");
+  const [w, setW] = useState(360);
+  const [h, setH] = useState(320);
   const [hover, setHover] = useState<number | null>(null);
   const [dragging, setDragging] = useState(false);
 
@@ -47,10 +50,10 @@ export default function FloorChart({ history, price, tenor, floorPct, min, max, 
   const g = useMemo(() => {
     const t0 = pts[0]?.[0] ?? 0;
     const t1 = pts[pts.length - 1]?.[0] ?? 1;
-    const histW = w * (1 - (w < 520 ? 0.36 : 0.24)); // the right part is the cover you're buying
-    const lowest = price * (1 - max / 100);
+    const histW = w * (1 - (w < 520 ? 0.38 : 0.3)); // the right part is the cover you're buying
+    const lowest = price * (1 - Math.min(90, Math.max(limitPct, max + 8)) / 100);
     const ys = pts.map((p) => p[1]).concat([price, lowest]);
-    const lo = Math.log(Math.min(...ys) * 0.94);
+    const lo = Math.log(Math.min(...ys) * 0.97);
     const hi = Math.log(Math.max(...ys) * 1.04);
     const x = (t: number) => ((t - t0) / Math.max(t1 - t0, 1)) * histW;
     const y = (p: number) => PAD_T + (1 - (Math.log(p) - lo) / (hi - lo)) * (h - PAD_T - PAD_B);
@@ -59,7 +62,7 @@ export default function FloorChart({ history, price, tenor, floorPct, min, max, 
     // Inverse of y: the price at a height on the chart.
     const py = (yy: number) => Math.exp(lo + (1 - (yy - PAD_T) / (h - PAD_T - PAD_B)) * (hi - lo));
     return { x, y, py, histW, path, area, t0, t1 };
-  }, [pts, w, h, price, max]);
+  }, [pts, w, h, price, max, limitPct]);
 
   /** The floor, in whole percent, at a height on the chart. */
   const pctAt = (yy: number) => Math.min(max, Math.max(min, Math.round((1 - g.py(yy) / price) * 100)));
@@ -92,30 +95,37 @@ export default function FloorChart({ history, price, tenor, floorPct, min, max, 
     setDragging(false);
   }
 
-  const selY = g.y(price * (1 - floorPct / 100));
-  // Leave out guide lines the floor handle would sit on top of.
-  const guides = [10, 20, 30].filter((f) => f >= min && f <= max && f !== floorPct && Math.abs(g.y(price * (1 - f / 100)) - selY) > 26);
-  const [pctPart, pricePart] = label.split(" · ");
   const zoneX = g.histW;
   const nowY = g.y(price);
+  const floorPx = price * (1 - floorPct / 100);
+  const selY = g.y(floorPx);
+  const limY = Math.min(g.y(price * (1 - limitPct / 100)), h - PAD_B);
   const hp = hover !== null ? pts[hover] : null;
+  // What the cover pays if the price ends 10 and 20 points below the floor (capped at the limit).
+  const ladder = [10, 20]
+    .map((d) => floorPct + d)
+    .filter((p) => p <= limitPct)
+    .map((p) => ({ p, y: g.y(price * (1 - p / 100)), pay: cover * ((Math.min(p, limitPct) - floorPct) / 100) }))
+    .filter((r) => r.y < h - PAD_B - 10 && r.y - selY > 40);
+  const zoneW = w - zoneX;
 
   return (
-    <div className="space-y-2">
-      <div className="flex items-baseline justify-between text-xs text-ink-2 num">
-        <span>{hp ? `${new Date(hp[0]).toLocaleDateString("en", { month: "short", day: "numeric" })} · ${fmtPrice(hp[1])}` : tenor >= 7 ? "The last year" : "The last 90 days"}</span>
-        <span>{dragging ? "Let go to set your floor" : `Your ${tenor === 1 ? "day" : `${tenor} days`}`}</span>
-      </div>
+    <div className="space-y-1.5">
       <div
         ref={box}
-        className="relative h-[260px] md:h-[320px] select-none"
+        className="relative h-[300px] select-none md:h-[340px]"
         onPointerDown={onDown}
         onPointerMove={onMove}
         onPointerUp={onUp}
         onPointerCancel={onUp}
         onPointerLeave={() => setHover(null)}
       >
-        <svg width={w} height={h} className="absolute inset-0" role="img" aria-label={`${symbol} price history with your floor`}>
+        <svg width={w} height={h} className="absolute inset-0 text-ink" role="img" aria-label={`${symbol} price history with your floor`}>
+          <defs>
+            <pattern id={hatchId} width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+              <line x1="0" y1="0" x2="0" y2="7" stroke="currentColor" strokeOpacity="0.22" strokeWidth="1.4" />
+            </pattern>
+          </defs>
           {windows
             .filter((v) => v.pay > 0 && v.start >= g.t0)
             .map((v) => (
@@ -125,43 +135,53 @@ export default function FloorChart({ history, price, tenor, floorPct, min, max, 
                 width={Math.max(g.x(v.end) - g.x(v.start), 2)}
                 y={PAD_T}
                 height={h - PAD_T - PAD_B}
-                fill="#e5484d"
-                fillOpacity={0.1}
+                className="fill-bad"
+                fillOpacity={0.12}
               />
             ))}
-          <path d={g.area} fill="#2f5bff" fillOpacity={0.06} />
-          <path d={g.path} fill="none" stroke="#2f5bff" strokeWidth={2} strokeLinejoin="round" />
-          {hp && <circle cx={g.x(hp[0])} cy={g.y(hp[1])} r={3.5} fill="#2f5bff" />}
-          <rect x={zoneX} y={PAD_T} width={w - zoneX} height={h - PAD_T - PAD_B} fill="#0d0f14" fillOpacity={0.025} rx={8} />
-          <line x1={zoneX} x2={w} y1={nowY} y2={nowY} stroke="#8b90a0" strokeWidth={1} />
-          <circle cx={zoneX} cy={nowY} r={4.5} fill="#2f5bff" stroke="#fff" strokeWidth={2} />
-          {guides.map((f) => {
-            const fy = g.y(price * (1 - f / 100));
-            return (
-              <g key={f}>
-                <line x1={zoneX} x2={w} y1={fy} y2={fy} stroke="#dfe2ea" strokeWidth={1} strokeDasharray="2 4" />
-                <text x={zoneX + 6} y={fy - 4} fontSize={11} fill="#8b90a0">
-                  −{f}%
-                </text>
-              </g>
-            );
-          })}
-          <rect x={zoneX} y={selY} width={w - zoneX} height={Math.max(h - PAD_B - selY, 0)} fill="#e5484d" fillOpacity={0.07} />
-          <line x1={zoneX} x2={w} y1={selY} y2={selY} stroke="#0d0f14" strokeWidth={2} strokeDasharray="6 5" />
-          <text x={4} y={h - 6} fontSize={11} fill="#8b90a0">
+          <path d={g.area} fill="currentColor" fillOpacity={0.05} />
+          <path d={g.path} fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinejoin="round" />
+          {hp && <circle cx={g.x(hp[0])} cy={g.y(hp[1])} r={3.5} fill="currentColor" />}
+          {/* The cover you're buying: the hatched band from the floor down to the limit. */}
+          <rect x={zoneX} y={selY} width={zoneW} height={Math.max(limY - selY, 0)} fill={`url(#${hatchId})`} />
+          <line x1={zoneX} x2={w} y1={limY} y2={limY} stroke="currentColor" strokeOpacity={0.25} strokeWidth={1} />
+          <line x1={zoneX} x2={w} y1={nowY} y2={nowY} stroke="currentColor" strokeOpacity={0.25} strokeWidth={1} strokeDasharray="2 4" />
+          <line x1={0} x2={w} y1={selY} y2={selY} stroke="currentColor" strokeWidth={1.6} strokeDasharray="5 5" />
+          <circle cx={zoneX} cy={nowY} r={9} className="fill-good" fillOpacity={0.18} />
+          <circle cx={zoneX} cy={nowY} r={4.5} fill="currentColor" stroke="var(--color-surface)" strokeWidth={2} />
+          <text x={4} y={h - 5} fontSize={11} className="fill-ink-3">
             {new Date(g.t0).toLocaleDateString("en", { month: "short", year: "numeric" })}
           </text>
-          <text x={zoneX - 4} y={h - 6} fontSize={11} fill="#8b90a0" textAnchor="end">
-            today
+          <text x={zoneX} y={h - 5} fontSize={11} className="fill-ink-3" textAnchor="middle">
+            now
+          </text>
+          <text x={w - 2} y={h - 5} fontSize={11} className="fill-ink-3" textAnchor="end">
+            {tenor === 1 ? "+1 day" : `+${tenor} days`}
           </text>
         </svg>
+
+        {/* Today's price, next to the dot */}
+        <span
+          className="pointer-events-none absolute -translate-x-full whitespace-nowrap rounded-full bg-paper px-2 py-0.5 text-[11px] font-semibold text-ink-2 shadow-[0_1px_3px_rgb(0_0_0/0.08)] num"
+          style={{ left: zoneX - 10, top: Math.max(0, nowY - 26) }}
+        >
+          {hp ? `${new Date(hp[0]).toLocaleDateString("en", { month: "short", day: "numeric" })} · ${fmtPrice(hp[1])}` : `Now ${fmtPrice(price)}`}
+        </span>
+
+        {/* What it pays further down */}
+        {ladder.map((r) => (
+          <span
+            key={r.p}
+            className="pointer-events-none absolute flex -translate-y-1/2 items-center justify-between gap-2 rounded-xl bg-[#cfe3d2] px-2.5 py-1.5 text-[11px] font-semibold text-[#1f5c3d] num"
+            style={{ left: zoneX + 8, right: 8, top: r.y }}
+          >
+            <span>−{r.p}%</span>
+            <span className="text-[14px] font-extrabold">+{fmtUsd(r.pay, 0)}</span>
+          </span>
+        ))}
+
         {/* The cover part takes the drag; touch-action stops the page from scrolling under your finger. */}
-        <div
-          data-handle
-          aria-hidden="true"
-          className="absolute top-0 bottom-0 cursor-ns-resize"
-          style={{ left: zoneX, right: 0, touchAction: "none" }}
-        />
+        <div data-handle aria-hidden="true" className="absolute top-0 bottom-0 cursor-ns-resize" style={{ left: zoneX, right: 0, touchAction: "none" }} />
         <div
           data-handle
           role="slider"
@@ -170,28 +190,29 @@ export default function FloorChart({ history, price, tenor, floorPct, min, max, 
           aria-valuemin={min}
           aria-valuemax={max}
           aria-valuenow={floorPct}
-          aria-valuetext={`Pays if ${symbol} falls more than ${floorPct}%`}
+          aria-valuetext={`Pays if ${symbol} ends more than ${floorPct}% down, below ${fmtPrice(floorPx)}`}
           onKeyDown={(e) => {
             const step = e.key === "PageDown" || e.key === "PageUp" ? 5 : 1;
             if (["ArrowDown", "ArrowRight", "PageDown"].includes(e.key)) onFloor(Math.min(floorPct + step, max));
             if (["ArrowUp", "ArrowLeft", "PageUp"].includes(e.key)) onFloor(Math.max(floorPct - step, min));
           }}
-          className={`absolute flex h-8 -translate-x-1/2 cursor-grab items-center gap-1.5 whitespace-nowrap rounded-full bg-ink px-3 text-[13px] font-semibold text-white md:h-10 md:px-4 md:text-sm shadow-[0_4px_14px_rgb(13_15_20/0.3)] num outline-none focus-visible:ring-2 focus-visible:ring-accent active:cursor-grabbing ${
+          className={`dark-panel absolute flex h-9 -translate-y-1/2 cursor-grab items-center gap-2 whitespace-nowrap rounded-full pl-2.5 pr-3.5 text-[13px] font-semibold shadow-[0_6px_18px_rgb(0_0_0/0.3)] num outline-none focus-visible:ring-2 focus-visible:ring-green active:cursor-grabbing ${
             dragging ? "scale-105" : "transition-[top,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]"
           }`}
-          // Small and centred in the cover zone, so it never covers the price history. The whole
-          // zone takes the drag, so the chip doesn't need to be a big target itself.
-          // When the floor sits close under today's price, hang the chip below the floor line so it
-          // doesn't cover the price line and today's dot.
-          style={{ top: selY - nowY < 34 ? selY + 6 : selY - (w >= 768 ? 20 : 16), left: zoneX + (w - zoneX) / 2, touchAction: "none" }}
+          style={{ top: selY, right: 6, touchAction: "none" }}
         >
-          <svg width="10" height="14" viewBox="0 0 10 12" aria-hidden="true">
-            <path d="M5 1 L9 5 H1 Z M5 11 L1 7 H9 Z" fill="currentColor" />
+          <svg width="10" height="14" viewBox="0 0 10 14" aria-hidden="true" className="text-ink-2">
+            {[2, 7, 12].map((cy) => (
+              <g key={cy}>
+                <circle cx="2.5" cy={cy} r="1.3" fill="currentColor" />
+                <circle cx="7.5" cy={cy} r="1.3" fill="currentColor" />
+              </g>
+            ))}
           </svg>
-          <span>{pctPart}</span>
-          {pricePart && <span className="hidden md:inline">· {pricePart}</span>}
+          <span>Floor {fmtPrice(floorPx)}</span>
         </div>
       </div>
+      <p className="text-center text-xs text-ink-3">{dragging ? "Let go to set your floor" : "Drag the floor up or down"}</p>
     </div>
   );
 }

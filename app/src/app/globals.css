@@ -1,29 +1,76 @@
 @import "tailwindcss";
 
-/* Parachute: a clean money app. White ground, soft grey cards, bold Inter Tight,
-   one blue accent, black for secondary actions. */
-@theme inline {
+/* Parachute: black ground, cream cards, very big numbers, one green.
+   The colours are variables, so they flip inside a card: anything on the black ground reads
+   light, anything inside a cream card reads dark, with the same class names. */
+@theme {
   --font-sans: var(--font-inter-tight);
   --font-mono: var(--font-geist-mono);
   --font-display: var(--font-inter-tight);
 
-  --color-paper: #ffffff;
-  --color-surface: #f4f5f8;
-  --color-sunk: #eceef3;
-  --color-ink: #0d0f14;
-  --color-ink-2: #5b6070;
-  --color-ink-3: #8b90a0;
-  --color-line: rgb(13 15 20 / 0.08);
-  --color-line-strong: rgb(13 15 20 / 0.15);
-  --color-accent: #2f5bff;
-  --color-accent-ink: #2448d8;
-  --color-good: #0e8a4f;
-  --color-bad: #e5484d;
-  --color-warn: #a35f00;
+  /* On the black ground */
+  --color-paper: #0b0b0a;
+  --color-surface: #eee9df;
+  --color-sunk: #1e1d1a;
+  --color-ink: #f4f0e7;
+  --color-ink-2: #aaa59a;
+  --color-ink-3: #78746c;
+  --color-line: rgb(244 240 231 / 0.1);
+  --color-line-strong: rgb(244 240 231 / 0.18);
+  --color-accent: #6cc896;
+  --color-accent-ink: #8ad6ab;
+  --color-good: #6cc896;
+  --color-bad: #f0866d;
+  --color-warn: #e3a857;
+  /* Fixed, whatever the ground */
+  --color-cream: #eee9df;
+  --color-night: #141311;
+  --color-green: #1f7a4d;
+}
+
+@layer base {
+/* Inside a cream card */
+.card,
+.sheet,
+.bg-surface,
+.light {
+  --color-paper: #f8f5ee;
+  --color-surface: #eee9df;
+  --color-sunk: #e2dccf;
+  --color-ink: #151412;
+  --color-ink-2: #625e56;
+  --color-ink-3: #8d887e;
+  --color-line: rgb(21 20 18 / 0.08);
+  --color-line-strong: rgb(21 20 18 / 0.15);
+  --color-accent: #1f7a4d;
+  --color-accent-ink: #186640;
+  --color-good: #1f7a4d;
+  --color-bad: #b9472c;
+  --color-warn: #96590a;
+  --seg-on-bg: #faf8f3;
+  --seg-on-fg: #151412;
+  color: var(--color-ink);
+}
+/* A dark panel inside a cream card (the "you get back" box) flips back. */
+.dark-panel {
+  --color-paper: #0b0b0a;
+  --color-sunk: #262521;
+  --color-ink: #f4f0e7;
+  --color-ink-2: #aaa59a;
+  --color-ink-3: #78746c;
+  --color-line: rgb(244 240 231 / 0.1);
+  --color-accent: #6cc896;
+  --color-good: #6cc896;
+  --color-bad: #f0866d;
+  background: var(--color-night);
+  color: var(--color-ink);
+}
 }
 
 :root {
-  color-scheme: light;
+  color-scheme: dark;
+  --seg-on-bg: #eee9df;
+  --seg-on-fg: #151412;
 }
 body {
   font-family: var(--font-inter-tight), system-ui, sans-serif;
@@ -31,26 +78,39 @@ body {
   color: var(--color-ink);
 }
 ::selection {
-  background: rgb(47 91 255 / 0.18);
+  background: rgb(108 200 150 / 0.3);
 }
 
+@layer components {
 .card {
-  @apply rounded-[22px] bg-surface p-5 md:p-6;
+  @apply rounded-[28px] bg-surface p-5 md:p-6;
 }
 .num {
   font-variant-numeric: tabular-nums;
 }
+.big {
+  @apply font-display font-extrabold tracking-[-0.045em] leading-[0.95] tabular-nums;
+}
 .field {
-  @apply rounded-xl border border-line-strong bg-paper px-3 py-2.5 text-base text-ink outline-none transition-colors focus:border-ink/40;
+  @apply rounded-2xl border border-transparent bg-sunk px-4 py-3 text-base text-ink outline-none transition-colors placeholder:text-ink-3 focus:border-ink/30;
+}
+.seg-on {
+  background: var(--seg-on-bg);
+  color: var(--seg-on-fg);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.12);
+}
+.chip {
+  @apply inline-flex min-h-10 items-center justify-center rounded-full bg-sunk px-4 text-sm font-semibold text-ink tabular-nums transition-[transform,background-color] duration-150 active:scale-[0.96];
 }
 .btn-accent {
-  @apply inline-flex min-h-12 items-center justify-center rounded-full bg-accent px-6 text-[15px] font-bold text-white transition-[transform,background-color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-accent-ink active:scale-[0.97] disabled:opacity-40;
+  @apply inline-flex min-h-12 items-center justify-center rounded-full bg-green px-6 text-[15px] font-bold text-white transition-[transform,filter] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:brightness-110 active:scale-[0.97] disabled:opacity-40;
 }
 .btn-quiet {
-  @apply inline-flex min-h-12 items-center justify-center rounded-full bg-sunk px-6 text-[15px] font-semibold text-ink transition-[transform,background-color] duration-150 hover:bg-[#e3e6ee] active:scale-[0.97] disabled:opacity-40;
+  @apply inline-flex min-h-12 items-center justify-center rounded-full bg-sunk px-6 text-[15px] font-semibold text-ink transition-[transform,filter] duration-150 hover:brightness-95 active:scale-[0.97] disabled:opacity-40;
 }
 .btn-primary {
-  @apply min-h-11 rounded-full bg-ink px-5 text-sm font-semibold text-paper transition-colors hover:bg-ink/85 disabled:opacity-40;
+  @apply inline-flex min-h-11 items-center justify-center rounded-full bg-ink px-5 text-sm font-semibold text-paper transition-[transform,opacity] hover:opacity-85 active:scale-[0.97] disabled:opacity-40;
+}
 }
 .text-bad {
   color: var(--color-bad);
@@ -87,15 +147,15 @@ body {
   height: 28px;
   margin-top: -11px;
   border-radius: 999px;
-  background: #fff;
-  border: 3px solid var(--color-accent);
-  box-shadow: 0 2px 8px rgb(13 15 20 / 0.2);
+  background: var(--color-night);
+  border: 3px solid var(--color-cream);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.25);
 }
 .floor-range::-moz-range-thumb {
   width: 24px;
   height: 24px;
   border-radius: 999px;
-  background: #fff;
-  border: 3px solid var(--color-accent);
-  box-shadow: 0 2px 8px rgb(13 15 20 / 0.2);
+  background: var(--color-night);
+  border: 3px solid var(--color-cream);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.25);
 }

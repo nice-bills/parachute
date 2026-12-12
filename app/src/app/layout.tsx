@@ -9,7 +9,7 @@ const interTight = Inter_Tight({ variable: "--font-inter-tight", subsets: ["lati
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
 
 // Let the page run under the phone's bottom bar so the pinned price bar can pad itself above it.
-export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover", themeColor: "#ffffff" };
+export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover", themeColor: "#0b0b0a" };
 
 export const metadata: Metadata = {
   title: "Parachute: a price floor for any Solana token",
@@ -24,8 +24,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <Providers>
           <Nav />
           <PhoneReturnNotice />
-          <main className="flex-1 mx-auto w-full max-w-6xl px-5 py-10 md:px-8 md:py-14">{children}</main>
-          <footer className="border-t border-line py-6 text-center text-xs text-ink-3">
+          <main className="flex-1 mx-auto w-full max-w-6xl px-3 pt-3 pb-4 sm:px-5 md:px-8 md:py-10">{children}</main>
+          <footer className="px-6 pt-2 pb-[calc(6.5rem+env(safe-area-inset-bottom))] text-center text-xs text-ink-3 md:py-6">
             Data by{" "}
             <a className="underline hover:text-ink-2" href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">
               CoinGecko API
