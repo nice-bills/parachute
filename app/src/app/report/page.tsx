@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import Attribution from "@/components/Attribution";
+import { PageHead, Segmented } from "@/components/ui";
 import { fmtUsd } from "@/lib/client";
 import type { Report, ReportRow } from "@/lib/report";
 
@@ -41,42 +42,17 @@ export default function ReportPage() {
 
   return (
     <div className="space-y-10">
-      <section className="space-y-4">
-        <p className="text-sm text-ink-2 num">
-          {day(data.from)} to {day(data.to)}
-        </p>
-        <h1 className="max-w-3xl text-[34px] font-display font-extrabold leading-[1.1] tracking-[-0.03em] text-ink md:text-5xl">
-          {paying.length} of {data.rows.length} tokens fell more than {FLOORS[floor]}% this week
-        </h1>
+      <PageHead eyebrow={`${day(data.from)} to ${day(data.to)}`} title={`${paying.length} of ${data.rows.length} tokens fell more than ${FLOORS[floor]}% this week`}>
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex gap-2" role="group" aria-label="Fell more than">
-            {FLOORS.map((f, i) => (
-              <button
-                key={f}
-                onClick={() => setFloor(i)}
-                aria-pressed={floor === i}
-                className={`min-h-11 rounded-full px-4 text-sm num transition-colors ${
-                  floor === i ? "bg-ink text-paper" : "border border-line text-ink-2 hover:border-ink/30"
-                }`}
-              >
-                {f}%
-              </button>
-            ))}
-          </div>
-          <span className="mx-1 hidden h-6 w-px bg-ink/[0.06] sm:block" aria-hidden="true" />
-          <button onClick={copy} className="min-h-11 rounded-full border border-line px-4 text-sm text-ink-2 hover:border-ink/30">
+          <Segmented label="Fell more than" options={[0, 1, 2] as const} value={floor as 0 | 1 | 2} onChange={setFloor} render={(i) => `${FLOORS[i]}%`} />
+          <button onClick={copy} className="btn-quiet min-h-12 px-5 text-sm">
             {copied ? "Link copied" : "Copy link"}
           </button>
-          <a
-            href={`https://x.com/intent/post?text=${encodeURIComponent(shareText)}`}
-            target="_blank"
-            rel="noreferrer"
-            className="flex min-h-11 items-center rounded-full border border-line px-4 text-sm text-ink-2 hover:border-ink/30"
-          >
+          <a href={`https://x.com/intent/post?text=${encodeURIComponent(shareText)}`} target="_blank" rel="noreferrer" className="btn-quiet min-h-12 px-5 text-sm">
             Share on X
           </a>
         </div>
-      </section>
+      </PageHead>
 
       {top.length > 0 && (
         <section className="grid gap-4 md:grid-cols-3">
@@ -87,7 +63,7 @@ export default function ReportPage() {
       )}
 
       <section className="card space-y-1">
-        <h2 className="px-1 pb-2 font-medium text-ink">Every token, worst week first</h2>
+        <h2 className="px-1 pb-2 font-display text-[20px] font-extrabold tracking-[-0.02em] text-ink">Every token, worst week first</h2>
         <div className="grid grid-cols-[1fr_auto_auto] gap-x-6 px-1 pb-2 text-xs text-ink-3 sm:grid-cols-[1fr_auto_auto_auto]">
           <span>Token</span>
           <span className="text-right">7 days</span>
@@ -98,9 +74,9 @@ export default function ReportPage() {
           <Link
             key={r.id}
             href={`/?token=${r.id}&days=7&floor=${FLOORS[floor]}`}
-            className="grid min-h-12 grid-cols-[1fr_auto_auto] items-center gap-x-6 rounded-lg px-1 text-sm hover:bg-ink/[0.03] sm:grid-cols-[1fr_auto_auto_auto]"
+            className="grid min-h-12 grid-cols-[1fr_auto_auto] items-center gap-x-6 rounded-xl px-1 text-sm hover:bg-sunk sm:grid-cols-[1fr_auto_auto_auto]"
           >
-            <span className="text-ink">{r.symbol}</span>
+            <span className="font-semibold text-ink">{r.symbol}</span>
             <span className={`text-right num ${r.R < 0 ? "text-accent-ink" : "text-ink-2"}`}>{fall(r.R)}</span>
             <span className="hidden text-right text-ink-2 num sm:block">{r.cost[floor] === null ? "none" : fmtUsd(r.cost[floor]! * 1000)}</span>
             <span className={`text-right num ${r.pay[floor] > 0 ? "font-medium text-good" : "text-ink-3"}`}>
@@ -123,13 +99,13 @@ function Hit({ r, floor }: { r: ReportRow; floor: number }) {
   return (
     <Link
       href={`/?token=${r.id}&days=7&floor=${FLOORS[floor]}`}
-      className="card block transition-[transform,border-color] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] hover:-translate-y-0.5 hover:border-line-strong"
+      className="card block transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] hover:-translate-y-0.5 active:scale-[0.99]"
     >
       <div className="flex items-baseline justify-between">
-        <span className="font-medium text-ink">{r.symbol}</span>
+        <span className="font-semibold text-ink">{r.symbol}</span>
         <span className="text-sm text-accent-ink num">{fall(r.R)}</span>
       </div>
-      <div className="my-4 border-t border-dashed border-line-strong" />
+      <div className="my-4 h-px bg-paper" />
       <p className="text-xs text-ink-3">Paid out</p>
       <div className="font-display text-5xl font-extrabold tracking-[-0.03em] leading-none text-good num">{fmtUsd(r.pay[floor] * 1000, 0)}</div>
       <p className="mt-3 text-sm text-ink-2 num">

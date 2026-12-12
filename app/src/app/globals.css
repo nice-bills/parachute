@@ -43,6 +43,12 @@ body {
 .field {
   @apply rounded-xl border border-line-strong bg-paper px-3 py-2.5 text-base text-ink outline-none transition-colors focus:border-ink/40;
 }
+.btn-accent {
+  @apply inline-flex min-h-12 items-center justify-center rounded-full bg-accent px-6 text-[15px] font-bold text-white transition-[transform,background-color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-accent-ink active:scale-[0.97] disabled:opacity-40;
+}
+.btn-quiet {
+  @apply inline-flex min-h-12 items-center justify-center rounded-full bg-sunk px-6 text-[15px] font-semibold text-ink transition-[transform,background-color] duration-150 hover:bg-[#e3e6ee] active:scale-[0.97] disabled:opacity-40;
+}
 .btn-primary {
   @apply min-h-11 rounded-full bg-ink px-5 text-sm font-semibold text-paper transition-colors hover:bg-ink/85 disabled:opacity-40;
 }

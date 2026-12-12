@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { explorer } from "@/lib/client";
 import More from "@/components/More";
+import { PageHead, Segmented } from "@/components/ui";
 
 type Attack = {
   name: string;
@@ -63,18 +64,13 @@ export default function RedTeam() {
 
   return (
     <div className="space-y-8">
-      <section className="max-w-2xl space-y-3">
-        <h1 className="text-[34px] md:text-5xl font-display font-extrabold leading-[1.1] tracking-[-0.03em] text-ink">
-          Can anyone rob the vault?
-        </h1>
-        <p className="text-lg text-ink-2">
-          We tried nine ways against the live program on devnet. Nothing is
-          spent.
-        </p>
-      </section>
+      <PageHead
+        title="Can anyone rob the vault?"
+        lede="We tried nine ways against the live program on devnet. Nothing is spent."
+      />
 
       {r?.error && (
-        <div className="card text-bad text-sm">
+        <div className="rounded-2xl bg-bad/[0.08] px-4 py-3 text-sm text-bad">
           Couldn&apos;t reach devnet: {r.error}
         </div>
       )}
@@ -88,7 +84,7 @@ export default function RedTeam() {
         <>
           <section className="card flex flex-wrap items-center justify-between gap-4">
             <div>
-              <div className="text-5xl font-medium text-good num">
+              <div className="font-display text-[48px] font-extrabold leading-none tracking-[-0.04em] text-good num md:text-[56px]">
                 {refused} of {r.results.length}
               </div>
               <div className="text-ink-2">
@@ -98,7 +94,7 @@ export default function RedTeam() {
             <button
               onClick={run}
               disabled={busy}
-              className="min-h-10 rounded-xl bg-ink hover:bg-ink/85 disabled:opacity-50 px-4 text-sm font-medium text-paper transition-colors"
+              className="btn-quiet bg-paper"
             >
               {busy ? "Running…" : "Run them again"}
             </button>
@@ -147,7 +143,7 @@ export default function RedTeam() {
                         (expected {a.expect})
                       </span>
                     </p>
-                    <pre className="text-[11px] leading-relaxed text-ink-2 bg-ink/[0.05] rounded-lg p-3 overflow-x-auto">
+                    <pre className="overflow-x-auto rounded-xl bg-paper p-3 text-[11px] leading-relaxed text-ink-2">
                       {a.logs.join("\n")}
                     </pre>
                   </div>
@@ -179,17 +175,17 @@ export default function RedTeam() {
             dump on one pool moves it less than shown here. Try it:
           </p>
           <div className="grid md:grid-cols-3 gap-4 text-sm">
-            <label className="space-y-1">
-              <span className="text-ink-2 text-xs">Policy length</span>
-              <select
+            <div className="space-y-1.5">
+              <span className="text-xs text-ink-2">Policy length</span>
+              <Segmented
+                wide
+                label="Policy length"
+                options={[1, 7] as const}
                 value={tenor}
-                onChange={(e) => setTenor(Number(e.target.value) as 1 | 7)}
-                className="w-full rounded-lg bg-ink/[0.05] border border-line px-3 py-2"
-              >
-                <option value={1}>1 day (6-hour average)</option>
-                <option value={7}>7 days (24-hour average)</option>
-              </select>
-            </label>
+                onChange={setTenor}
+                render={(t) => (t === 1 ? "1 day · 6h average" : "7 days · 24h average")}
+              />
+            </div>
             <label className="space-y-1">
               <span className="text-ink-2 text-xs">
                 How far you push the price down: {dump}%
@@ -200,7 +196,7 @@ export default function RedTeam() {
                 max={90}
                 value={dump}
                 onChange={(e) => setDump(Number(e.target.value))}
-                className="w-full"
+                className="w-full accent-accent"
               />
             </label>
             <label className="space-y-1">
@@ -213,14 +209,14 @@ export default function RedTeam() {
                 max={24}
                 value={hours}
                 onChange={(e) => setHours(Number(e.target.value))}
-                className="w-full"
+                className="w-full accent-accent"
               />
             </label>
           </div>
           <div className="flex flex-wrap items-baseline gap-x-6 gap-y-1">
             <p className="text-sm text-ink-2">
               Settlement price moves{" "}
-              <span className="num text-2xl font-medium text-ink">
+              <span className="num font-display text-[28px] font-extrabold tracking-[-0.03em] text-ink">
                 {move.toFixed(1)}%
               </span>
             </p>

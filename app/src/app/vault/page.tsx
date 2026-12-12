@@ -3,9 +3,11 @@ import { useCallback, useEffect, useState } from "react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { labelNextPhoneTx } from "@/lib/deeplinkWallet";
 import { PublicKey } from "@solana/web3.js";
-import { depositIxs, withdrawIxs, sendWith, fmtUsd, fmtPrice, pct, short, explorer } from "@/lib/client";
+import { depositIxs, withdrawIxs, sendWith, walletFunds, fmtUsd, fmtPrice, pct, short, explorer } from "@/lib/client";
 import Attribution from "@/components/Attribution";
 import More from "@/components/More";
+import { PageHead, Stat } from "@/components/ui";
+import { useConnectSheet } from "@/components/WalletConnect";
 
 type V = {
   program: string; vault: string; usdcMint: string; oracle: string; nav: number; reserved: number; totalShares: number;
@@ -24,6 +26,31 @@ export default function Vault() {
   const [names, setNames] = useState<Record<string, string>>({});
   const { connection } = useConnection();
   const { publicKey, sendTransaction } = useWallet();
+  const { open: openConnect } = useConnectSheet();
+  const [funds, setFunds] = useState<{ sol: number; usdc: number } | null>(null);
+  const [fauceting, setFauceting] = useState(false);
+  const mint = v?.usdcMint;
+  const loadFunds = useCallback(async () => {
+    if (!publicKey || !mint) return setFunds(null);
+    setFunds(await walletFunds(connection, publicKey, new PublicKey(mint)).catch(() => null));
+  }, [connection, publicKey, mint]);
+  useEffect(() => {
+    loadFunds();
+  }, [loadFunds]);
+  async function getTestFunds() {
+    if (!publicKey) return;
+    setFauceting(true);
+    try {
+      const r = await fetch("/api/faucet", { method: "POST", body: JSON.stringify({ owner: publicKey.toBase58() }) }).then((r) => r.json());
+      if (r.error) throw new Error(r.error);
+      await new Promise((ok) => setTimeout(ok, 1500));
+      await loadFunds();
+    } catch (e) {
+      setMsg((e as Error).message);
+    } finally {
+      setFauceting(false);
+    }
+  }
 
   const load = useCallback(async () => {
     const r = (await fetch("/api/vault").then((r) => r.json())) as V;
@@ -52,9 +79,10 @@ export default function Vault() {
           ? depositIxs(publicKey, mint, BigInt(Math.round(amt * 1e6)))
           : withdrawIxs(publicKey, mint, BigInt(Math.round((amt / v.sharePrice) * 1e6)));
       labelNextPhoneTx(kind === "deposit" ? "Your deposit" : "Your withdrawal");
-      const sig = await sendWith(connection, publicKey, (tx, c) => sendTransaction(tx, c), ixs);
-      setMsg(`Done. ${sig.slice(0, 8)}…`);
+      await sendWith(connection, publicKey, (tx, c) => sendTransaction(tx, c), ixs);
+      setMsg(kind === "deposit" ? "Deposited. Your share is updated above." : "Withdrawn to your wallet.");
       load();
+      loadFunds();
     } catch (e) {
       const m = (e as Error).message;
       setMsg(m.includes("1770") || m.includes("CapitalLocked") ? "That money backs open cover. You can withdraw it once those policies end." : m);
@@ -72,81 +100,119 @@ export default function Vault() {
   const canTake = pos ? Math.min(pos.value, free) : 0;
   const earned = pos && Math.abs(pos.earned) >= 0.005 ? pos.earned : 0;
 
+  const capPct = Math.min(100, (util / (v.maxUtilBps / 10000)) * 100);
+  const quick = [100, 500, 1000];
+
   return (
     <div className="space-y-8">
-      <div className="space-y-2">
-        <h1 className="text-[34px] font-display font-extrabold leading-[1.1] tracking-[-0.03em] text-ink md:text-5xl">Earn what buyers pay</h1>
-        <p className="max-w-xl text-ink-2">
-          Put test USDC in the vault. Every premium goes in, every payout comes out, and you own your share of both.
-        </p>
-      </div>
+      <PageHead
+        eyebrow="The vault"
+        title="Earn what buyers pay"
+        lede="Put test USDC in the vault. Every premium goes in, every payout comes out, and you own your share of both."
+      />
 
-      <div className="grid gap-6 md:grid-cols-[1.4fr_1fr]">
-        <div className="card space-y-6">
+      <div className="grid gap-5 md:grid-cols-[1.35fr_1fr]">
+        <section className="card space-y-5">
           <div>
-            <div className="text-xs text-ink-2">In the vault</div>
-            <div className="text-5xl font-medium text-ink num">{fmtUsd(v.nav, 0)}</div>
-          </div>
-          <dl className="grid grid-cols-2 gap-4 text-sm">
-            <div>
-              <dt className="text-ink-2">Premiums earned</dt>
-              <dd className="mt-1 text-lg text-ink num">{fmtUsd(v.premiumsEarned)}</dd>
-            </div>
-            <div>
-              <dt className="text-ink-2">Payouts made</dt>
-              <dd className="mt-1 text-lg text-ink num">{fmtUsd(v.claimsPaid)}</dd>
-            </div>
-          </dl>
-          <p className="text-sm text-ink-2">
-            Last 7 days: {fmtUsd(weekPrem)} in, {fmtUsd(weekPaid)} out. At that pace a deposit earns about{" "}
-            <span className="font-medium text-ink num">{pct(yearly, 2)}</span> a year.
-          </p>
-          <div className="space-y-2">
-            <div className="h-2 overflow-hidden rounded-full bg-ink/[0.04]">
-              <div className="h-full bg-accent" style={{ width: `${Math.min(100, (util / (v.maxUtilBps / 10000)) * 100)}%` }} />
-            </div>
-            <p className="text-xs text-ink-3">
-              {pct(util, 1)} is set aside for open cover. New cover stops at {v.maxUtilBps / 100}%.
+            <div className="text-[13px] text-ink-2">In the vault</div>
+            <div className="font-display text-[44px] font-extrabold leading-none tracking-[-0.04em] text-ink num md:text-[56px]">{fmtUsd(v.nav, 0)}</div>
+            <p className="mt-2 text-sm text-ink-2">
+              At last week&apos;s pace a deposit earns about <span className="font-semibold text-good num">{pct(yearly, 2)}</span> a year.
             </p>
           </div>
-        </div>
+          <div className="grid grid-cols-2 gap-2.5">
+            <Stat label="Premiums in" value={fmtUsd(v.premiumsEarned)} sub={`${fmtUsd(weekPrem)} this week`} />
+            <Stat label="Payouts out" value={fmtUsd(v.claimsPaid)} sub={`${fmtUsd(weekPaid)} this week`} />
+          </div>
+          <div className="space-y-2">
+            <div className="flex items-baseline justify-between text-[13px]">
+              <span className="text-ink-2">Backing open cover</span>
+              <span className="font-semibold text-ink num">{pct(util, 1)}</span>
+            </div>
+            <div className="h-2.5 overflow-hidden rounded-full bg-sunk">
+              <div className="h-full rounded-full bg-accent transition-[width] duration-500" style={{ width: `${Math.max(capPct, util > 0 ? 2 : 0)}%` }} />
+            </div>
+            <p className="text-xs text-ink-3">New cover stops once {v.maxUtilBps / 100}% of the vault is set aside, so there is always money to pay out.</p>
+          </div>
+        </section>
 
-        <div className="card space-y-4">
+        <section className="card space-y-4">
           {pos && pos.shares > 0 ? (
-            <div className="space-y-1">
-              <div className="text-xs text-ink-2">Your share</div>
-              <div className="text-3xl font-medium text-ink num">{fmtUsd(pos.value)}</div>
-              <p className={`text-sm num ${earned >= 0 ? "text-good" : "text-warn"}`}>
+            <div>
+              <div className="text-[13px] text-ink-2">Your share</div>
+              <div className="font-display text-[34px] font-extrabold leading-none tracking-[-0.03em] text-ink num">{fmtUsd(pos.value)}</div>
+              <p className={`mt-1.5 text-sm num ${earned >= 0 ? "text-good" : "text-warn"}`}>
                 {earned >= 0 ? "+" : "−"}
                 {fmtUsd(Math.abs(earned))} on {fmtUsd(pos.netIn, 0)} put in
                 {pos.since ? ` since ${new Date(pos.since * 1000).toLocaleDateString("en", { month: "short", day: "numeric" })}` : ""}
               </p>
             </div>
           ) : (
-            <h2 className="font-medium text-ink">Deposit to start earning</h2>
+            <div>
+              <h2 className="font-display text-[22px] font-extrabold tracking-[-0.02em] text-ink">Deposit to start earning</h2>
+              <p className="mt-1 text-sm text-ink-2">Take it out any time, apart from what backs open cover.</p>
+            </div>
           )}
-          <label className="block space-y-1.5">
-            <span className="text-xs text-ink-2">Amount in US dollars</span>
+          <label className="flex min-h-14 items-center gap-1 rounded-2xl bg-paper px-4 focus-within:shadow-[inset_0_0_0_2px_rgb(47_91_255/0.55)]">
+            <span className="font-display text-2xl font-extrabold text-ink-3">$</span>
             <input
-              type="number"
+              aria-label="Amount in US dollars"
               inputMode="decimal"
-              value={amt}
-              onChange={(e) => setAmt(Number(e.target.value))}
-              className="w-full rounded-xl border border-line-strong bg-paper px-3 py-2.5 text-lg text-ink num"
+              value={amt ? amt.toLocaleString("en-US") : ""}
+              onFocus={(e) => {
+                const el = e.currentTarget;
+                requestAnimationFrame(() => el.setSelectionRange(0, el.value.length));
+              }}
+              onChange={(e) => setAmt(Number(e.target.value.replace(/[^0-9.]/g, "")) || 0)}
+              className="w-full min-w-0 bg-transparent font-display text-2xl font-extrabold text-ink outline-none num"
             />
           </label>
-          <div className="flex gap-2">
-            <button onClick={() => act("deposit")} disabled={!publicKey} className="min-h-11 flex-1 rounded-xl bg-ink text-sm font-medium text-paper hover:bg-ink/85 transition-[transform,background-color] active:scale-[0.97] disabled:opacity-40">
-              Deposit
-            </button>
-            <button onClick={() => act("withdraw")} disabled={!publicKey || !pos?.shares} className="min-h-11 flex-1 rounded-xl bg-ink/[0.06] text-sm transition-transform active:scale-[0.97] disabled:opacity-40">
-              Withdraw
-            </button>
+          <div className="flex gap-1.5">
+            {quick.map((q) => (
+              <button
+                key={q}
+                onClick={() => setAmt(q)}
+                className={`min-h-9 flex-1 rounded-full text-[13px] font-semibold num transition-colors ${amt === q ? "bg-ink text-paper" : "bg-paper text-ink-2 hover:text-ink"}`}
+              >
+                {fmtUsd(q, 0)}
+              </button>
+            ))}
+            {pos && pos.shares > 0 && (
+              <button
+                onClick={() => setAmt(Math.floor(canTake * 100) / 100)}
+                className="min-h-9 flex-1 rounded-full bg-paper text-[13px] font-semibold text-ink-2 hover:text-ink"
+              >
+                All free
+              </button>
+            )}
           </div>
+          {publicKey ? (
+            <div className="flex gap-2">
+              <button onClick={() => act("deposit")} disabled={!amt} className="btn-accent flex-1">
+                Deposit
+              </button>
+              <button onClick={() => act("withdraw")} disabled={!pos?.shares || !amt} className="btn-quiet flex-1 bg-paper">
+                Withdraw
+              </button>
+            </div>
+          ) : (
+            <button onClick={openConnect} className="btn-accent w-full">
+              Connect a wallet
+            </button>
+          )}
+          {funds && publicKey && (
+            <div className="flex items-center justify-between gap-3 text-[13px] text-ink-2 num">
+              <span>Wallet: {fmtUsd(funds.usdc)} test USDC</span>
+              {funds.usdc < amt && (
+                <button onClick={getTestFunds} disabled={fauceting} className="font-semibold text-accent disabled:opacity-50">
+                  {fauceting ? "Sending…" : "Get test USDC"}
+                </button>
+              )}
+            </div>
+          )}
           {pos && pos.shares > 0 && <p className="text-xs text-ink-3 num">You can take out up to {fmtUsd(canTake)} now. The rest backs open cover.</p>}
-          {!publicKey && <p className="text-xs text-ink-3">Connect a wallet to deposit. Test USDC is free at the top of the page.</p>}
-          {msg && <div className="text-xs text-ink-2">{msg}</div>}
-        </div>
+          {msg && <p className="text-[13px] leading-snug text-ink-2">{msg}</p>}
+        </section>
       </div>
 
       <More label="Vault numbers and Solana addresses">

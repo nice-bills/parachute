@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { fmtPrice, fmtUsd, short, explorer } from "@/lib/client";
+import { PageHead, Pill, Segmented } from "@/components/ui";
 
 type P = {
   address: string; owner: string; mint: string; cover: number; premium: number; maxPayout: number; s0: number;
@@ -57,57 +58,82 @@ export default function Policies() {
   const list = mine && publicKey ? all.filter((p) => p.owner === publicKey.toBase58()) : all;
   const status = (p: P) =>
     p.status === "Open" && now > 0 && p.expiry * 1000 <= now ? (
-      <button
-        onClick={() => settle(p)}
-        disabled={busy === p.address}
-        className="min-h-9 rounded-lg bg-ink px-3 text-xs font-medium text-paper hover:bg-ink/85 transition-colors disabled:opacity-50"
-      >
+      <button onClick={() => settle(p)} disabled={busy === p.address} className="btn-accent min-h-9 px-4 text-[13px]">
         {busy === p.address ? "Settling…" : "Settle now"}
       </button>
     ) : p.status === "Paid out" ? (
-      <span className="text-good">Paid {fmtUsd(p.payout)}</span>
+      <Pill tone="good">Paid {fmtUsd(p.payout)}</Pill>
     ) : p.status === "Open" ? (
-      <span className="text-ink-2">{left(p.expiry, now)}</span>
+      <Pill tone="accent">{left(p.expiry, now)}</Pill>
     ) : (
-      <span className="text-ink-3">Ended, no payout</span>
+      <Pill>Ended, no payout</Pill>
     );
+  const paidTotal = all.reduce((t, p) => t + (p.payout || 0), 0);
+  const open = all.filter((p) => p.status === "Open").length;
   return (
     <div className="space-y-8">
-      <div className="flex items-end justify-between gap-4">
-        <div className="space-y-2">
-          <h1 className="text-[34px] font-display font-extrabold leading-[1.1] tracking-[-0.03em] text-ink md:text-5xl">Policies</h1>
-          <p className="text-ink-2">Every policy sold, read live from Solana.</p>
-        </div>
-        <div className="flex items-center gap-4 text-sm text-ink-2">
+      <PageHead
+        title="Policies"
+        lede={`Every policy sold, read live from Solana. ${open} open, ${fmtUsd(paidTotal, 0)} paid out so far.`}
+      >
+        <div className="flex flex-wrap gap-2">
           {publicKey && (
-            <label className="flex items-center gap-2">
-              <input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} /> Only mine
-            </label>
+            <Segmented label="Whose policies" options={["All", "Mine"] as const} value={mine ? "Mine" : "All"} onChange={(o) => setMine(o === "Mine")} />
           )}
-          <label className="flex items-center gap-2">
-            <input type="checkbox" checked={full} onChange={(e) => setFull(e.target.checked)} /> Show details
-          </label>
+          <Segmented label="How much to show" options={["Simple", "Details"] as const} value={full ? "Details" : "Simple"} onChange={(o) => setFull(o === "Details")} />
         </div>
+      </PageHead>
+      {msg && <div role="status" className="rounded-2xl bg-surface px-4 py-3 text-sm text-ink">{msg}</div>}
+
+      <div className="space-y-2 md:hidden">
+        {list.map((p) => (
+          <div key={p.address} className="rounded-[22px] bg-surface p-4">
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <a className="font-semibold text-ink" href={explorer("address", p.address)} target="_blank" rel="noreferrer">
+                  {names[p.mint] ?? short(p.mint)}
+                </a>
+                <div className="text-[13px] text-ink-2 num">
+                  {fmtUsd(p.cover, 0)} for {Math.round((p.expiry - p.start) / 86400)} days
+                </div>
+              </div>
+              {status(p)}
+            </div>
+            {full && (
+              <div className="mt-3 grid grid-cols-2 gap-y-1 border-t border-paper pt-3 text-[13px] num">
+                <span className="text-ink-2">Paid</span>
+                <span className="text-right">{fmtUsd(p.premium)}</span>
+                <span className="text-ink-2">Bought at</span>
+                <span className="text-right">{fmtPrice(p.s0)}</span>
+                <span className="text-ink-2">Floor</span>
+                <span className="text-right">{fmtPrice(p.floor)}</span>
+                <span className="text-ink-2">Ends</span>
+                <span className="text-right">{new Date(p.expiry * 1000).toLocaleString("en", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</span>
+              </div>
+            )}
+          </div>
+        ))}
+        {!list.length && <p className="rounded-[22px] bg-surface p-8 text-center text-sm text-ink-3">No policies yet.</p>}
       </div>
-      {msg && <div className="rounded-lg bg-ink/[0.04] px-4 py-3 text-sm">{msg}</div>}
-      <div className="card overflow-x-auto p-0">
+
+      <div className="hidden overflow-x-auto rounded-[22px] bg-surface md:block">
         <table className="w-full text-sm num">
-          <thead className="text-xs text-ink-3 text-left">
-            <tr className="border-b border-line">
+          <thead className="text-left text-xs text-ink-3">
+            <tr>
               <th className="p-4 font-normal">Token</th>
-              <th className="p-4 font-normal text-right">Protected</th>
-              {full && <th className="p-4 font-normal text-right">Paid</th>}
-              {full && <th className="p-4 font-normal text-right">Bought at</th>}
-              {full && <th className="p-4 font-normal text-right">Floor</th>}
-              {full && <th className="p-4 font-normal text-right">Ends</th>}
-              <th className="p-4 font-normal text-right">Status</th>
+              <th className="p-4 text-right font-normal">Protected</th>
+              {full && <th className="p-4 text-right font-normal">Paid</th>}
+              {full && <th className="p-4 text-right font-normal">Bought at</th>}
+              {full && <th className="p-4 text-right font-normal">Floor</th>}
+              {full && <th className="p-4 text-right font-normal">Ends</th>}
+              <th className="p-4 text-right font-normal">Status</th>
             </tr>
           </thead>
           <tbody>
             {list.map((p) => (
-              <tr key={p.address} className="border-t border-line">
+              <tr key={p.address} className="border-t border-paper">
                 <td className="p-4">
-                  <a className="text-ink hover:underline" href={explorer("address", p.address)} target="_blank" rel="noreferrer">
+                  <a className="font-semibold text-ink hover:underline" href={explorer("address", p.address)} target="_blank" rel="noreferrer">
                     {names[p.mint] ?? short(p.mint)}
                   </a>
                   <span className="ml-2 text-xs text-ink-3">{Math.round((p.expiry - p.start) / 86400)}-day</span>

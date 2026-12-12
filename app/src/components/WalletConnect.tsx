@@ -30,7 +30,6 @@ export function WalletUIProvider({ children }: { children: ReactNode }) {
     <Ctx.Provider value={{ open }}>
       {children}
       {show && <ConnectSheet onClose={() => setShow(false)} />}
-      <PhoneReturnNotice />
     </Ctx.Provider>
   );
 }
@@ -139,7 +138,8 @@ export function ConnectButton() {
 
 // After an iPhone wallet approves a transaction it sends you back to a fresh page.
 // This says what happened and waits for Solana to confirm it.
-function PhoneReturnNotice() {
+/** What the wallet app sent back, shown at the top of the page (in the flow, so it hides nothing). */
+export function PhoneReturnNotice() {
   const { connection } = useConnection();
   const [r, setR] = useState<ReturnedTx | null>(null);
   const [state, setState] = useState<"checking" | "done" | "failed">("checking");
@@ -173,7 +173,8 @@ function PhoneReturnNotice() {
   if (!r) return null;
   const what = r.label ?? "Your transaction";
   return (
-    <div className="fixed inset-x-3 top-[calc(env(safe-area-inset-top)+0.75rem)] z-40 mx-auto max-w-md lg:bottom-3 lg:top-auto rounded-xl border border-line bg-surface px-4 py-3 text-sm shadow-[0_16px_40px_-16px_rgb(13_15_20/0.3)]" role="status">
+    <div className="mx-auto w-full max-w-6xl px-5 pt-3 md:px-8" role="status">
+      <div className="rounded-2xl bg-surface px-4 py-3 text-sm">
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
           {r.error ? (
@@ -201,6 +202,7 @@ function PhoneReturnNotice() {
         <button onClick={() => setR(null)} aria-label="Dismiss" className="-mr-1 text-ink-3 hover:text-ink">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M6 6l12 12M18 6L6 18" /></svg>
         </button>
+      </div>
       </div>
     </div>
   );

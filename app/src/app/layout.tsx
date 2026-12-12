@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Geist_Mono, Inter_Tight } from "next/font/google";
 import Providers from "@/components/Providers";
+import { PhoneReturnNotice } from "@/components/WalletConnect";
 import Nav from "@/components/Nav";
 import "./globals.css";
 
@@ -22,6 +23,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-full flex flex-col bg-paper text-ink">
         <Providers>
           <Nav />
+          <PhoneReturnNotice />
           <main className="flex-1 mx-auto w-full max-w-6xl px-5 py-10 md:px-8 md:py-14">{children}</main>
           <footer className="border-t border-line py-6 text-center text-xs text-ink-3">
             Data by{" "}

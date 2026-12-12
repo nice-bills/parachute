@@ -14,6 +14,7 @@ import {
 } from "recharts";
 import Attribution from "@/components/Attribution";
 import More from "@/components/More";
+import { PageHead } from "@/components/ui";
 
 type Book = {
   policies: number;
@@ -190,32 +191,32 @@ export default function ProofPage() {
 
   return (
     <div className="space-y-8">
-      <section className="max-w-2xl space-y-3">
-        <h1 className="text-[34px] md:text-5xl font-display font-extrabold leading-[1.1] tracking-[-0.03em] text-ink">
-          Are the prices right?
-        </h1>
-        <p className="text-lg text-ink-2">
+      <PageHead
+        title="Are the prices right?"
+        lede={
+          <>
           We priced {p.observations.toLocaleString()} past floors on{" "}
           {p.tokens.length} tokens, using only what was known each day, then
           checked what really happened.
-        </p>
-      </section>
+          </>
+        }
+      />
 
       <section className="card grid gap-6 md:grid-cols-[1fr_1.6fr] md:items-center">
         <div className="space-y-4">
           <div>
-            <div className="text-xs text-ink-2">
+            <div className="text-[13px] text-ink-2">
               How close the price was to what paid out (1.00 is perfect)
             </div>
             <div className="mt-2 flex items-baseline gap-6">
               <div>
-                <div className="text-5xl font-medium text-accent-ink num">
+                <div className="font-display text-[48px] font-extrabold leading-none tracking-[-0.04em] text-accent num md:text-[56px]">
                   {p.fairPriceRatio.all.para.toFixed(2)}
                 </div>
                 <div className="text-sm text-ink-2">Parachute</div>
               </div>
               <div>
-                <div className="text-3xl font-medium text-ink-3 num">
+                <div className="font-display text-[30px] font-extrabold leading-none tracking-[-0.03em] text-ink-3 num">
                   {p.fairPriceRatio.all.tb.toFixed(2)}
                 </div>
                 <div className="text-sm text-ink-3">Textbook model</div>

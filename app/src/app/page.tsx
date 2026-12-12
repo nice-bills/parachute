@@ -224,6 +224,8 @@ export default function Home() {
     el?.focus({ preventScroll: true });
   }
   const back = sel ? cover * (sel.limitDrop - sel.floorDrop) : 0;
+  // Stocks and gold are only sold on weekdays: no floor helps then, so say when it opens.
+  const closedToday = !!sel && !sel.ok && /weekdays only/.test(sel.reason ?? "");
   // When a floor isn't offered, point to the closest one that is.
   const nearest = sel && !sel.ok
     ? rows.filter((q) => q.ok).sort((a, b) => Math.abs(a.floorPct - floorPct) - Math.abs(b.floorPct - floorPct))[0]
@@ -430,11 +432,23 @@ export default function Home() {
                   <div className="flex items-center gap-3">
                     <div className="min-w-0 flex-1">
                       <p className="text-[15px] font-semibold text-ink">
-                        Not offered at {floorPct}% for {lengthWord(tenor)}
+                        {closedToday ? `${sym} can be covered again on Monday` : `Not offered at ${floorPct}% for ${lengthWord(tenor)}`}
                       </p>
-                      <p className="text-[13px] leading-snug text-ink-2">{why(sel)}</p>
+                      <p className="text-[13px] leading-snug text-ink-2">
+                        {closedToday ? "Its market trades on weekdays, so cover is sold Monday to Friday and always ends on a trading day." : why(sel)}
+                      </p>
                     </div>
-                    {nearest && (
+                    {closedToday ? (
+                      <button
+                        onClick={() => {
+                          edit();
+                          load("bonk");
+                        }}
+                        className="min-h-12 shrink-0 rounded-full bg-ink px-5 text-[15px] font-bold text-paper transition-transform duration-150 active:scale-[0.97]"
+                      >
+                        Try BONK
+                      </button>
+                    ) : nearest && (
                       <button
                         onClick={() => {
                           edit();

@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import Attribution from "@/components/Attribution";
+import { PageHead, Segmented, TokenDot } from "@/components/ui";
 import { fmtPrice, fmtUsd } from "@/lib/client";
 import { GROUPS } from "@/lib/universe";
 import type { Explore, ExploreRow } from "@/lib/server/explore";
@@ -44,51 +45,45 @@ export default function ExplorePage() {
 
   return (
     <div className="space-y-8">
-      <section className="space-y-3">
-        <h1 className="text-[34px] font-display font-extrabold leading-[1.1] tracking-[-0.03em] text-ink md:text-5xl">What it costs to protect a week</h1>
-        <p className="text-ink-2">7 days of cover on $1,000, for crypto, stocks and gold on Solana. Tap one to protect it.</p>
-        <div className="flex gap-2" role="group" aria-label="Pays if it falls more than">
-          {FLOORS.map((f, i) => (
-            <button
-              key={f}
-              onClick={() => setFloor(i)}
-              aria-pressed={floor === i}
-              className={`min-h-11 rounded-full px-4 text-sm num transition-colors ${
-                floor === i ? "bg-ink text-paper" : "border border-line text-ink-2 hover:border-ink/30"
-              }`}
-            >
-              Falls {f}%
-            </button>
-          ))}
-        </div>
-      </section>
+      <PageHead
+        title="What it costs to protect a week"
+        lede="7 days of cover on $1,000, for crypto, stocks and gold on Solana. Tap one to protect it."
+      >
+        <Segmented
+          label="Pays if it falls more than"
+          options={[0, 1, 2] as const}
+          value={floor as 0 | 1 | 2}
+          onChange={setFloor}
+          render={(i) => `Falls ${FLOORS[i]}%`}
+        />
+      </PageHead>
 
-      {err && <div className="rounded-lg border border-bad/25 bg-bad/[0.06] px-4 py-3 text-sm text-bad">{err}</div>}
+      {err && <div className="rounded-2xl bg-bad/[0.08] px-4 py-3 text-sm text-bad">{err}</div>}
       {!data && !err && <div className="text-sm text-ink-2">Loading prices…</div>}
 
       {groups.map((g) => (
         <section key={g.id} className="space-y-2">
           <div className="flex items-baseline justify-between gap-4">
-            <h2 className="text-lg font-medium text-ink">{g.name}</h2>
+            <h2 className="font-display text-[20px] font-extrabold tracking-[-0.02em] text-ink">{g.name}</h2>
             <span className="hidden text-xs text-ink-3 sm:block">{g.note}</span>
           </div>
-          <div className="card divide-y divide-line p-0">
+          <div className="overflow-hidden rounded-[22px] bg-surface">
             {g.rows.map((r) => (
               <Link
                 key={r.id}
                 href={`/?token=${r.id}&days=7&floor=${FLOORS[floor]}`}
-                className="flex min-h-14 items-center gap-3 px-4 py-3 transition-colors hover:bg-ink/[0.04]"
+                className="flex min-h-16 items-center gap-3 px-4 py-3 transition-colors hover:bg-sunk active:bg-sunk [&+&]:border-t [&+&]:border-paper"
               >
-                {r.image ? <img src={r.image} alt="" className="h-8 w-8 rounded-full" /> : <span className="h-8 w-8 rounded-full bg-ink/[0.06]" />}
+                <TokenDot src={r.image} />
                 <div className="min-w-0 flex-1">
-                  <div className="font-medium text-ink">{r.symbol}</div>
+                  <div className="font-semibold text-ink">{r.symbol}</div>
                   <div className="truncate text-xs text-ink-3">
                     {r.name} · {fmtPrice(r.price)}
                   </div>
                 </div>
                 <Spark v={r.spark} />
                 <div className="w-28 text-right">
-                  <div className="font-medium text-ink num">{r.ok7[floor] ? fmtUsd(r.rate7[floor] * 1000) : "No cover"}</div>
+                  <div className={`font-semibold num ${r.ok7[floor] ? "text-ink" : "text-ink-3"}`}>{r.ok7[floor] ? fmtUsd(r.rate7[floor] * 1000) : "No cover"}</div>
                   <div className="text-xs text-ink-3 num">{floor === 0 ? `paid ${r.paid} of ${r.weeks} wks` : `${Math.round(r.pAny7[floor] * 100)}% chance`}</div>
                 </div>
               </Link>

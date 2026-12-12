@@ -181,7 +181,9 @@ export default function FloorChart({ history, price, tenor, floorPct, min, max, 
           }`}
           // Small and centred in the cover zone, so it never covers the price history. The whole
           // zone takes the drag, so the chip doesn't need to be a big target itself.
-          style={{ top: selY - (w >= 768 ? 20 : 16), left: zoneX + (w - zoneX) / 2, touchAction: "none" }}
+          // When the floor sits close under today's price, hang the chip below the floor line so it
+          // doesn't cover the price line and today's dot.
+          style={{ top: selY - nowY < 34 ? selY + 6 : selY - (w >= 768 ? 20 : 16), left: zoneX + (w - zoneX) / 2, touchAction: "none" }}
         >
           <svg width="10" height="14" viewBox="0 0 10 12" aria-hidden="true">
             <path d="M5 1 L9 5 H1 Z M5 11 L1 7 H9 Z" fill="currentColor" />
