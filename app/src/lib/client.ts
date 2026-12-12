@@ -198,3 +198,11 @@ export const blinkLink = (origin: string, token: string, days: 1 | 7 = 7) =>
 
 /** Open X with a post ready to send. The person still presses Post themselves. */
 export const xPostLink = (text: string, url: string) => `https://x.com/intent/post?text=${encodeURIComponent(text)}&url=${encodeURIComponent(url)}`;
+
+/** Send a transaction the server already built and part-signed: try it on devnet first, then the wallet signs last. */
+export async function sendPrebuilt(c: Connection, b64tx: string, send: (tx: VersionedTransaction, c: Connection) => Promise<string>) {
+  const tx = VersionedTransaction.deserialize(b64(b64tx));
+  const sim = await c.simulateTransaction(tx, { sigVerify: false, commitment: "confirmed" }).catch(() => null);
+  if (sim?.value.err) throw new Error(explainFailure(sim.value.logs, sim.value.err));
+  return confirm(c, await send(tx, c));
+}

@@ -14,15 +14,16 @@ const I = ({ d }: { d: ReactNode }) => (
 
 /** The six main places: in the phone tab bar and the desktop top bar. */
 const TABS: [string, string, ReactNode][] = [
+  ["/buy", "Buy", <I key="s" d={<><path d="M7 7h11l-3-3M17 17H6l3 3" /></>} />],
   ["/", "Cover", <I key="c" d={<><path d="M3.5 11a8.5 6.5 0 0 1 17 0Z" /><path d="M4 11l8 9 8-9M12 11v9" /></>} />],
   ["/borrow", "Borrow", <I key="b" d={<><circle cx="12" cy="12" r="8.5" /><path d="M14.8 9.2c-.5-.8-1.5-1.3-2.8-1.3-1.6 0-2.8.8-2.8 2s1.2 1.7 2.8 2.1 2.8.9 2.8 2.1-1.2 2-2.8 2c-1.3 0-2.4-.5-2.9-1.4M12 6.3v1.6M12 16.1v1.6" /></>} />],
-  ["/explore", "Markets", <I key="m" d={<><path d="M5 19V11M10 19V6M15 19v-5M20 19V9" /></>} />],
   ["/wallet", "Wallet", <I key="w" d={<><rect x="3" y="6" width="18" height="13" rx="3" /><path d="M16 12.5h2M3 9.5h18" /></>} />],
   ["/policies", "Covers", <I key="p" d={<><rect x="5" y="3.5" width="14" height="17" rx="2.5" /><path d="M9 8.5h6M9 12h6M9 15.5h3" /></>} />],
   ["/vault", "Vault", <I key="v" d={<><path d="M4 10l8-5 8 5" /><path d="M5.5 10v8M10 10v8M14 10v8M18.5 10v8M4 19.5h16" /></>} />],
 ];
 /** Everything else, behind the menu. */
 const MORE: [string, string][] = [
+  ["/explore", "Markets"],
   ["/report", "This week"],
   ["/proof", "Proof"],
   ["/red-team", "Try to cheat it"],
