@@ -5,7 +5,7 @@ import { getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { connection, readConfig } from "@/lib/server/chain";
 import { oracle, sign } from "@/lib/server/oracle";
 import {
-  buyPolicyIx, ed25519Ix, quoteMessage, settleMessage, settlePolicyIx, withdrawIx, publishIndexIx, decodePolicy,
+  buyPolicyIx, ed25519Ix, quoteMessage, settleMessage, settlePolicyIx, withdrawIx, publishIndexIx, decodePolicy, saleMessage, sellBackIx, decodeLp, lpPda,
   priceToU128, Quote, PROGRAM_ID, POLICY_DISC,
 } from "@/lib/onchain";
 import bs58 from "bs58";
@@ -46,6 +46,14 @@ export async function GET() {
     const all = pols.map((p) => ({ key: p.pubkey, p: decodePolicy(p.account.data) }));
     const open = all.find((x) => x.p.status === 0 && Number(x.p.expiry) * 1000 > Date.now());
     const ended = all.find((x) => x.p.status === 0 && Number(x.p.expiry) * 1000 <= Date.now()) ?? open;
+    // Sell-back attacks need an open policy someone else owns, and one already sold back.
+    const othersOpen = all.find((x) => x.p.status === 0 && Number(x.p.expiry) * 1000 > Date.now() + 3600_000 && !x.p.owner.equals(ADMIN));
+    const soldBack = all.find((x) => x.p.status === 3);
+    const sale = (x: { key: PublicKey; p: { owner: PublicKey } }, price: bigint, by: Keypair | null, sendPrice = price, signer = x.p.owner) => {
+      const msg = saleMessage(x.key, x.p.owner, price, s0, now + 60n);
+      const ata = getAssociatedTokenAddressSync(cfg.usdcMint, signer);
+      return simulate([signedBy(by, msg), sellBackIx(signer, x.key, ata, sendPrice, s0, now + 60n)], signer);
+    };
 
     const attacks: { name: string; how: string; expect: string; run: () => Promise<{ code: string; logs: string[] }> }[] = [
       {
@@ -106,8 +114,40 @@ export async function GET() {
         expect: cfg.reserved > 0n ? "CapitalLocked" : "skipped",
         run: async () => {
           if (cfg.reserved === 0n) return { code: "skipped", logs: ["No open cover right now."] };
-          return simulate([withdrawIx(ADMIN, usdc, cfg.totalShares)], ADMIN);
+          const lpAcc = await connection.getAccountInfo(lpPda(ADMIN));
+          if (!lpAcc) return { code: "skipped", logs: ["The biggest depositor has no shares right now."] };
+          return simulate([withdrawIx(ADMIN, usdc, decodeLp(lpAcc.data).shares)], ADMIN);
         },
+      },
+      {
+        name: "Sell back someone else's cover",
+        how: "Take a real signed buyback price for another person's policy and send it from your own wallet.",
+        expect: othersOpen ? "WrongBuyer" : "skipped",
+        run: async () => (othersOpen ? sale(othersOpen, 1_000_000n, null, 1_000_000n, ADMIN) : { code: "skipped", logs: ["No open policy to attack right now."] }),
+      },
+      {
+        name: "Raise the buyback price after it's signed",
+        how: "Get a signed buyback price of $1, then send it asking for $1,000.",
+        expect: othersOpen ? "BadSignature" : "skipped",
+        run: async () => (othersOpen ? sale(othersOpen, 1_000_000n, null, 1_000_000_000n) : { code: "skipped", logs: ["No open policy to attack right now."] }),
+      },
+      {
+        name: "Sign your own buyback price",
+        how: "Sign a buyback at the full payout with your own key instead of Parachute's price signer.",
+        expect: othersOpen ? "WrongOracle" : "skipped",
+        run: async () => (othersOpen ? sale(othersOpen, othersOpen.p.maxPayout, fake) : { code: "skipped", logs: ["No open policy to attack right now."] }),
+      },
+      {
+        name: "Get paid more than the cover could ever pay",
+        how: "Even with a real signature, ask the vault to buy cover back for more than its largest payout.",
+        expect: othersOpen ? "BadParam" : "skipped",
+        run: async () => (othersOpen ? sale(othersOpen, othersOpen.p.maxPayout + 1n, null) : { code: "skipped", logs: ["No open policy to attack right now."] }),
+      },
+      {
+        name: "Sell the same cover back twice",
+        how: "Sell back a policy that has already been sold back.",
+        expect: soldBack ? "AlreadySettled" : "skipped",
+        run: async () => (soldBack ? sale(soldBack, 1_000n, null) : { code: "skipped", logs: ["No sold-back policy yet."] }),
       },
       {
         name: "Publish a fake protection index",

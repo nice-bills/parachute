@@ -16,6 +16,9 @@ export const vaultPda = () => pda(enc.encode("vault"));
 export const lpPda = (owner: PublicKey) => pda(enc.encode("lp"), owner.toBytes());
 export const policyPda = (id: bigint) => pda(enc.encode("policy"), u64(id));
 export const indexPda = (mint: PublicKey) => pda(enc.encode("index"), mint.toBytes());
+export const bookPda = () => pda(enc.encode("book"));
+export const loanPda = (id: bigint) => pda(enc.encode("loan"), u64(id));
+export const escrowPda = (id: bigint) => pda(enc.encode("escrow"), u64(id));
 
 // ---------- byte helpers ----------
 export function u64(v: bigint): Uint8Array {
@@ -80,6 +83,9 @@ export function quoteBody(q: Quote): Uint8Array {
   );
 }
 export const quoteMessage = (q: Quote) => concat(enc.encode("PARACHUTE_QUOTE1"), quoteBody(q));
+/** What the oracle signs to buy a policy back: the policy, its owner, the USDC price, the spot it used, and a deadline. */
+export const saleMessage = (policy: PublicKey, owner: PublicKey, price: bigint, spot: bigint, validUntil: bigint) =>
+  concat(enc.encode("PARACHUTE_SELL01"), policy.toBytes(), owner.toBytes(), u64(price), u128(spot), i64(validUntil));
 export const settleMessage = (policy: PublicKey, mint: PublicKey, price: bigint, expiry: bigint) =>
   concat(enc.encode("PARACHUTE_SETTL1"), policy.toBytes(), mint.toBytes(), u128(price), i64(expiry));
 
@@ -109,7 +115,7 @@ export function setOracleIx(admin: PublicKey, oracle: PublicKey) {
 export function depositIx(depositor: PublicKey, depositorUsdc: PublicKey, amount: bigint) {
   return new TransactionInstruction({
     programId: PROGRAM_ID,
-    keys: [meta(depositor, true, true), meta(configPda(), true), meta(vaultPda(), true), meta(depositorUsdc, true), meta(lpPda(depositor), true), meta(TOKEN_PROGRAM_ID), meta(SystemProgram.programId)],
+    keys: [meta(depositor, true, true), meta(configPda(), true), meta(bookPda()), meta(vaultPda(), true), meta(depositorUsdc, true), meta(lpPda(depositor), true), meta(TOKEN_PROGRAM_ID), meta(SystemProgram.programId)],
     data: Buffer.from(concat(disc("deposit"), u64(amount))),
   });
 }
@@ -117,7 +123,7 @@ export function depositIx(depositor: PublicKey, depositorUsdc: PublicKey, amount
 export function withdrawIx(owner: PublicKey, ownerUsdc: PublicKey, shares: bigint) {
   return new TransactionInstruction({
     programId: PROGRAM_ID,
-    keys: [meta(owner, false, true), meta(configPda(), true), meta(vaultPda(), true), meta(ownerUsdc, true), meta(lpPda(owner), true), meta(TOKEN_PROGRAM_ID)],
+    keys: [meta(owner, false, true), meta(configPda(), true), meta(bookPda()), meta(vaultPda(), true), meta(ownerUsdc, true), meta(lpPda(owner), true), meta(TOKEN_PROGRAM_ID)],
     data: Buffer.from(concat(disc("withdraw"), u64(shares))),
   });
 }
@@ -139,6 +145,73 @@ export function settlePolicyIx(cranker: PublicKey, policy: PublicKey, ownerUsdc:
     programId: PROGRAM_ID,
     keys: [meta(cranker, false, true), meta(configPda(), true), meta(vaultPda(), true), meta(policy, true), meta(ownerUsdc, true), meta(SYSVAR_INSTRUCTIONS_PUBKEY), meta(TOKEN_PROGRAM_ID)],
     data: Buffer.from(concat(disc("settle_policy"), u128(settlePrice))),
+  });
+}
+
+export function sellBackIx(owner: PublicKey, policy: PublicKey, ownerUsdc: PublicKey, price: bigint, spot: bigint, validUntil: bigint) {
+  return new TransactionInstruction({
+    programId: PROGRAM_ID,
+    keys: [meta(owner, false, true), meta(configPda(), true), meta(vaultPda(), true), meta(policy, true), meta(ownerUsdc, true), meta(SYSVAR_INSTRUCTIONS_PUBKEY), meta(TOKEN_PROGRAM_ID)],
+    data: Buffer.from(concat(disc("sell_back"), u64(price), u128(spot), i64(validUntil))),
+  });
+}
+
+// ---------- loans with no liquidation ----------
+
+export type LoanQuote = {
+  loanId: bigint;
+  borrower: PublicKey;
+  collateralMint: PublicKey;
+  collateralAmount: bigint; // token base units
+  principal: bigint; // USDC base units
+  fee: bigint;
+  strike: bigint; // 1e18-scaled price per token
+  expiry: bigint;
+  validUntil: bigint;
+};
+export const loanBody = (l: LoanQuote) =>
+  concat(
+    u64(l.loanId), l.borrower.toBytes(), l.collateralMint.toBytes(), u64(l.collateralAmount), u64(l.principal), u64(l.fee),
+    u128(l.strike), i64(l.expiry), i64(l.validUntil),
+  );
+export const loanMessage = (l: LoanQuote) => concat(enc.encode("PARACHUTE_LOAN01"), loanBody(l));
+
+export function initBookIx(admin: PublicKey) {
+  return new TransactionInstruction({
+    programId: PROGRAM_ID,
+    keys: [meta(admin, true, true), meta(configPda()), meta(bookPda(), true), meta(SystemProgram.programId)],
+    data: Buffer.from(disc("init_book")),
+  });
+}
+
+export function openLoanIx(l: LoanQuote, borrowerUsdc: PublicKey, borrowerCollateral: PublicKey) {
+  return new TransactionInstruction({
+    programId: PROGRAM_ID,
+    keys: [
+      meta(l.borrower, true, true), meta(configPda(), true), meta(bookPda(), true), meta(vaultPda(), true), meta(borrowerUsdc, true),
+      meta(l.collateralMint), meta(borrowerCollateral, true), meta(loanPda(l.loanId), true), meta(escrowPda(l.loanId), true),
+      meta(SYSVAR_INSTRUCTIONS_PUBKEY), meta(TOKEN_PROGRAM_ID), meta(SystemProgram.programId),
+    ],
+    data: Buffer.from(concat(disc("open_loan"), loanBody(l))),
+  });
+}
+
+export function repayLoanIx(borrower: PublicKey, loanId: bigint, borrowerUsdc: PublicKey, borrowerCollateral: PublicKey) {
+  return new TransactionInstruction({
+    programId: PROGRAM_ID,
+    keys: [
+      meta(borrower, false, true), meta(configPda()), meta(bookPda(), true), meta(vaultPda(), true), meta(loanPda(loanId), true),
+      meta(escrowPda(loanId), true), meta(borrowerUsdc, true), meta(borrowerCollateral, true), meta(TOKEN_PROGRAM_ID),
+    ],
+    data: Buffer.from(disc("repay_loan")),
+  });
+}
+
+export function closeUnpaidLoanIx(cranker: PublicKey, loanId: bigint) {
+  return new TransactionInstruction({
+    programId: PROGRAM_ID,
+    keys: [meta(cranker, false, true), meta(configPda(), true), meta(bookPda(), true), meta(loanPda(loanId), true)],
+    data: Buffer.from(disc("close_unpaid_loan")),
   });
 }
 
@@ -204,4 +277,21 @@ export function decodeIndex(d: Uint8Array) {
   };
 }
 
-export const STATUS = ["Open", "Expired, no payout", "Paid out"] as const;
+export const LOAN_DISC = () => accDisc("Loan");
+export function decodeLoan(d: Uint8Array) {
+  if (!same(d.slice(0, 8), accDisc("Loan"))) throw new Error("not a Loan account");
+  const r = new R(d);
+  return {
+    loanId: r.u64(), borrower: r.pk(), collateralMint: r.pk(), collateralAmount: r.u64(), principal: r.u64(), fee: r.u64(),
+    strike: r.u128(), start: r.i64(), expiry: r.i64(), status: r.u8(), bump: r.u8(), escrowBump: r.u8(),
+  };
+}
+export const LOAN_STATUS = ["Open", "Repaid", "Kept by the vault"] as const;
+
+export function decodeBook(d: Uint8Array) {
+  if (!same(d.slice(0, 8), accDisc("Book"))) throw new Error("not a Book account");
+  const r = new R(d);
+  return { lent: r.u64(), opened: r.u64(), repaid: r.u64(), defaulted: r.u64(), bump: r.u8() };
+}
+
+export const STATUS = ["Open", "Expired, no payout", "Paid out", "Sold back"] as const;

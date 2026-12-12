@@ -1,13 +1,31 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { useWallet } from "@solana/wallet-adapter-react";
-import { fmtPrice, fmtUsd, short, explorer } from "@/lib/client";
+import { useConnection, useWallet } from "@solana/wallet-adapter-react";
+import { PublicKey } from "@solana/web3.js";
+import { fmtPrice, fmtUsd, short, explorer, pct, sellBackIxs, sendWith, type SignedSale } from "@/lib/client";
+import { labelNextPhoneTx } from "@/lib/deeplinkWallet";
 import { PageHead, Pill, Segmented } from "@/components/ui";
 
 type P = {
   address: string; owner: string; mint: string; cover: number; premium: number; maxPayout: number; s0: number;
   floor: number; limit: number; start: number; expiry: number; status: string; settlePrice: number; payout: number;
 };
+
+type Offer = {
+  address: string;
+  sale: SignedSale;
+  offer: number;
+  value: number;
+  premium: number;
+  spot: number;
+  s0: number;
+  capped: boolean;
+  symbol: string;
+  at: number;
+};
+
+// Read in event handlers only (the offer's age), never while rendering.
+const clock = () => Date.now();
 
 function left(expiry: number, now: number) {
   const s = expiry - now / 1000;
@@ -17,7 +35,10 @@ function left(expiry: number, now: number) {
 }
 
 export default function Policies() {
-  const { publicKey } = useWallet();
+  const { publicKey, sendTransaction } = useWallet();
+  const { connection } = useConnection();
+  const [offer, setOffer] = useState<Offer | null>(null);
+  const [usdcMint, setUsdcMint] = useState<string | null>(null);
   const [all, setAll] = useState<P[]>([]);
   const [mine, setMine] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -29,6 +50,7 @@ export default function Policies() {
   const load = useCallback(async () => {
     const v = await fetch("/api/vault").then((r) => r.json());
     if (v.policies) setAll(v.policies);
+    if (v.usdcMint) setUsdcMint(v.usdcMint);
     setNow(Date.now());
   }, []);
   useEffect(() => {
@@ -55,6 +77,43 @@ export default function Policies() {
     load();
   }
 
+  // Selling back: ask the oracle for a signed price from CoinGecko's price now, show it, and
+  // only send when the owner taps Sell. The signed price lasts 90 seconds.
+  async function askOffer(p: P) {
+    setBusy(p.address);
+    setMsg(null);
+    setOffer(null);
+    try {
+      const r = await fetch("/api/sellback", { method: "POST", body: JSON.stringify({ policy: p.address }) }).then((r) => r.json());
+      if (r.error) throw new Error(r.error);
+      setOffer({ ...r, address: p.address, at: clock() });
+    } catch (e) {
+      setMsg((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+  async function sell(o: Offer) {
+    if (!publicKey || !usdcMint) return;
+    if (clock() - o.at > 75_000) {
+      const p = all.find((x) => x.address === o.address);
+      if (p) return askOffer(p);
+    }
+    setBusy(o.address);
+    setMsg(null);
+    try {
+      labelNextPhoneTx(`Selling your ${o.symbol} cover back`);
+      await sendWith(connection, publicKey, (tx, c) => sendTransaction(tx, c), sellBackIxs(o.sale, new PublicKey(usdcMint)));
+      setOffer(null);
+      setMsg(`Sold back for ${fmtUsd(o.offer)}. It's in your wallet as test USDC.`);
+      load();
+    } catch (e) {
+      setMsg((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
   const list = mine && publicKey ? all.filter((p) => p.owner === publicKey.toBase58()) : all;
   const status = (p: P) =>
     p.status === "Open" && now > 0 && p.expiry * 1000 <= now ? (
@@ -63,8 +122,26 @@ export default function Policies() {
       </button>
     ) : p.status === "Paid out" ? (
       <Pill tone="good">Paid {fmtUsd(p.payout)}</Pill>
+    ) : p.status === "Sold back" ? (
+      <Pill>Sold back for {fmtUsd(p.payout)}</Pill>
+    ) : p.status === "Open" && offer?.address === p.address ? (
+      <span className="flex items-center gap-2">
+        <button onClick={() => setOffer(null)} className="text-[13px] font-semibold text-ink-2 hover:text-ink">
+          Keep it
+        </button>
+        <button onClick={() => sell(offer)} disabled={busy === p.address} className="btn-accent min-h-9 px-4 text-[13px]">
+          {busy === p.address ? "Selling…" : `Sell for ${fmtUsd(offer.offer)}`}
+        </button>
+      </span>
     ) : p.status === "Open" ? (
-      <Pill tone="accent">{left(p.expiry, now)}</Pill>
+      <span className="flex items-center justify-end gap-2">
+        <Pill tone="accent">{left(p.expiry, now)}</Pill>
+        {publicKey && p.owner === publicKey.toBase58() && (
+          <button onClick={() => askOffer(p)} disabled={busy === p.address} className="btn-quiet min-h-9 px-3 text-[13px]">
+            {busy === p.address ? "Pricing…" : "Sell back"}
+          </button>
+        )}
+      </span>
     ) : (
       <Pill>Ended, no payout</Pill>
     );
@@ -84,6 +161,21 @@ export default function Policies() {
         </div>
       </PageHead>
       {msg && <div role="status" className="rounded-2xl bg-surface px-4 py-3 text-sm text-ink">{msg}</div>}
+      {offer && (
+        <div role="status" className="space-y-1 rounded-2xl bg-surface px-4 py-3 text-sm">
+          <p className="text-ink">
+            The vault will buy your {offer.symbol} cover back for <span className="font-semibold num">{fmtUsd(offer.offer)}</span>. You paid{" "}
+            <span className="num">{fmtUsd(offer.premium)}</span>.
+          </p>
+          <p className="text-ink-2">
+            {offer.symbol} is at {fmtPrice(offer.spot)} on CoinGecko, {offer.spot >= offer.s0 ? "up" : "down"} {pct(Math.abs(offer.spot / offer.s0 - 1))} since you bought.{" "}
+            {offer.capped
+              ? "Since the price hasn't fallen, you get back the unused share of what you paid."
+              : `The cover is worth ${fmtUsd(offer.value)} now, and the vault pays 85% of that.`}{" "}
+            The price holds for 90 seconds.
+          </p>
+        </div>
+      )}
 
       <div className="space-y-2 md:hidden">
         {list.map((p) => (
@@ -157,7 +249,7 @@ export default function Policies() {
         </table>
       </div>
       <p className="text-xs text-ink-3">
-        Anyone can settle a policy once it ends. It settles on the average CoinGecko price over its last hours, and the program
+        Before it ends, the owner can sell a policy back to the vault at a price signed from CoinGecko&apos;s price now. Anyone can settle a policy once it ends. It settles on the average CoinGecko price over its last hours, and the program
         checks the signed price before it pays.
       </p>
     </div>

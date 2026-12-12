@@ -409,3 +409,71 @@ export function twap(points: [number, number][], from: number, to: number): numb
 
 /** Settlement window: the last 6 hours before a 1-day expiry, the last 24 hours before a longer one. */
 export const settleWindowMs = (tenor: Tenor) => (tenor <= 1 ? 6 : 24) * 3_600_000;
+
+// ---------- selling cover back ----------
+
+/** What the vault keeps when it buys cover back: it pays 85% of the cover's value now. */
+export const SELLBACK = { pay: 0.85, minUsd: 0.01 };
+
+/** Price of a put spread (floor F, limit L) on one token at spot S, lognormal, no drift, daily vol over days. */
+export function putSpread(S: number, F: number, L: number, vol: number, days: number) {
+  const intrinsic = Math.min(Math.max(F - S, 0), F - L);
+  const sd = vol * Math.sqrt(Math.max(days, 0));
+  if (sd < 1e-6) return intrinsic;
+  const put = (K: number) => {
+    const d1 = (Math.log(S / K) + 0.5 * sd * sd) / sd;
+    return K * ncdf(-(d1 - sd)) - S * ncdf(-d1);
+  };
+  return Math.min(Math.max(put(F) - put(L), 0), F - L);
+}
+
+export type SellBackInput = {
+  cover: number; // USD
+  premium: number; // USD
+  s0: number;
+  floor: number;
+  limit: number;
+  start: number; // unix seconds
+  expiry: number;
+  now: number;
+  spot: number;
+  history: [number, number][]; // daily closes
+};
+export type SellBackOutput =
+  | { ok: false; reason: string }
+  | { ok: true; offer: number; value: number; vol: number; daysLeft: number; capped: boolean; inWindow: false };
+
+/**
+ * The buyback price for an open policy, from the token's price now and its own recent volatility.
+ * The vault pays 85% of that value. If the price hasn't fallen since you bought, you get back at
+ * most the unused share of the premium, so buying and selling straight back never makes money.
+ * In the settlement window the price is already being averaged, so cover can't be sold then.
+ */
+export function sellBackPrice(i: SellBackInput): SellBackOutput {
+  if (i.now >= i.expiry) return { ok: false, reason: "It has ended. Settle it instead." };
+  const totalDays = (i.expiry - i.start) / 86_400;
+  const daysLeft = (i.expiry - i.now) / 86_400;
+  const tenor = Math.round(totalDays) as Tenor;
+  if ((i.expiry - i.now) * 1000 <= settleWindowMs(tenor))
+    return { ok: false, reason: `It's in its last ${tenor <= 1 ? 6 : 24} hours, when the settlement price is being averaged. It settles at the end.` };
+  if (!(i.spot > 0)) return { ok: false, reason: "No price for this token right now." };
+  const r = logReturns(i.history.slice(-91).map((p) => p[1]));
+  if (r.length < 7) return { ok: false, reason: "Not enough recent prices to value it." };
+  const ewma = ewmaVol(r).at(-1)!;
+  const recent = r.slice(-30);
+  const sd = Math.sqrt(recent.reduce((a, x) => a + x * x, 0) / recent.length);
+  const vol = Math.max(ewma, sd);
+  const tokens = i.cover / i.s0;
+  const value = tokens * putSpread(i.spot, i.floor, i.limit, vol, daysLeft);
+  let offer = SELLBACK.pay * value;
+  let capped = false;
+  const unused = i.premium * Math.min(1, daysLeft / totalDays);
+  if (i.spot >= i.s0 && offer > unused) {
+    offer = unused;
+    capped = true;
+  }
+  offer = Math.min(offer, tokens * (i.floor - i.limit));
+  offer = Math.floor(offer * 1e6) / 1e6;
+  if (offer < SELLBACK.minUsd) return { ok: false, reason: "It's worth less than a cent right now." };
+  return { ok: true, offer, value, vol, daysLeft, capped, inWindow: false };
+}

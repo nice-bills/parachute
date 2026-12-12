@@ -2,7 +2,7 @@
 // Browser-side helpers: build Parachute transactions for the connected wallet.
 import { Connection, PublicKey, Transaction, TransactionInstruction, ComputeBudgetProgram, VersionedTransaction } from "@solana/web3.js";
 import { getAssociatedTokenAddressSync, createAssociatedTokenAccountIdempotentInstruction } from "@solana/spl-token";
-import { buyPolicyIx, depositIx, withdrawIx, ed25519Ix, Quote } from "./onchain";
+import { buyPolicyIx, depositIx, withdrawIx, ed25519Ix, sellBackIx, Quote } from "./onchain";
 
 export type SendFn = (tx: Transaction, c: Connection) => Promise<string>;
 
@@ -79,6 +79,26 @@ export function buyIxs(s: SignedQuote, usdcMint: PublicKey): TransactionInstruct
   const q = parseQuote(s);
   const ata = getAssociatedTokenAddressSync(usdcMint, q.buyer);
   return [ed25519Ix(new PublicKey(s.oracle), b64(s.message), b64(s.signature)), buyPolicyIx(q, ata)];
+}
+
+export type SignedSale = {
+  policy: string;
+  owner: string;
+  price: string;
+  spot: string;
+  validUntil: string;
+  message: string;
+  signature: string;
+  oracle: string;
+};
+
+export function sellBackIxs(s: SignedSale, usdcMint: PublicKey): TransactionInstruction[] {
+  const owner = new PublicKey(s.owner);
+  const ata = getAssociatedTokenAddressSync(usdcMint, owner);
+  return [
+    ed25519Ix(new PublicKey(s.oracle), b64(s.message), b64(s.signature)),
+    sellBackIx(owner, new PublicKey(s.policy), ata, BigInt(s.price), BigInt(s.spot), BigInt(s.validUntil)),
+  ];
 }
 
 export function depositIxs(owner: PublicKey, usdcMint: PublicKey, amount: bigint) {

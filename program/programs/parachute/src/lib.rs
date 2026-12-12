@@ -22,10 +22,18 @@ declare_id!("4YkSwpGscvPzYvd7ghuKXaEc6tqg7K9y8MKfX5sKtSNP");
 
 pub const QUOTE_TAG: &[u8; 16] = b"PARACHUTE_QUOTE1";
 pub const SETTLE_TAG: &[u8; 16] = b"PARACHUTE_SETTL1";
+pub const SALE_TAG: &[u8; 16] = b"PARACHUTE_SELL01";
+pub const LOAN_TAG: &[u8; 16] = b"PARACHUTE_LOAN01";
+/// A loan message is 16 + 8 + 32 + 32 + 8 + 8 + 8 + 16 + 8 + 8 = 144 bytes.
+pub const LOAN_LEN: usize = 144;
+/// A borrower can repay up to a day after the loan's end before the vault keeps the collateral.
+pub const GRACE_SECS: i64 = 86_400;
 /// A quote message is 16 + 8 + 32 + 32 + 8 + 8 + 16*3 + 8*3 = 176 bytes.
 pub const QUOTE_LEN: usize = 176;
 /// A settle message is 16 + 32 + 32 + 16 + 8 = 104 bytes.
 pub const SETTLE_LEN: usize = 104;
+/// A sell-back message is 16 + 32 + 32 + 8 + 16 + 8 = 112 bytes.
+pub const SALE_LEN: usize = 112;
 
 #[program]
 pub mod parachute {
@@ -59,7 +67,8 @@ pub mod parachute {
     /// Add USDC to the vault and receive shares at the current vault value.
     pub fn deposit(ctx: Context<Deposit>, amount: u64) -> Result<()> {
         require!(amount > 0, ParachuteError::BadParam);
-        let nav = ctx.accounts.vault.amount;
+        // The vault is worth its USDC plus what borrowers owe it.
+        let nav = ctx.accounts.vault.amount.checked_add(ctx.accounts.book.lent).ok_or(ParachuteError::Math)?;
         let c = &mut ctx.accounts.config;
         let shares = if c.total_shares == 0 || nav == 0 {
             amount
@@ -90,10 +99,12 @@ pub mod parachute {
     /// Burn shares for USDC. Only capital not reserved for open policies can leave.
     pub fn withdraw(ctx: Context<Withdraw>, shares: u64) -> Result<()> {
         require!(shares > 0 && shares <= ctx.accounts.lp.shares, ParachuteError::BadParam);
-        let nav = ctx.accounts.vault.amount;
+        let held = ctx.accounts.vault.amount;
+        let nav = held.checked_add(ctx.accounts.book.lent).ok_or(ParachuteError::Math)?;
         let c = &mut ctx.accounts.config;
         let amount = mul_div_u64(shares, nav, c.total_shares)?;
-        let free = nav.checked_sub(c.reserved).ok_or(ParachuteError::Math)?;
+        // Only USDC in the vault and not reserved for open cover can leave; money on loan can't.
+        let free = held.checked_sub(c.reserved).ok_or(ParachuteError::Math)?;
         require!(amount <= free, ParachuteError::CapitalLocked);
         let seeds: &[&[u8]] = &[b"config", &[c.bump]];
         token::transfer(
@@ -229,6 +240,189 @@ pub mod parachute {
         Ok(())
     }
 
+    /// Sell an open policy back to the vault before it ends, at a price the oracle signed
+    /// from the token's price now. Only the owner can sell, only once, and never for more
+    /// than the policy could ever pay. The cover ends and its reserve is freed.
+    pub fn sell_back(ctx: Context<SellBack>, price: u64, spot: u128, valid_until: i64) -> Result<()> {
+        let now = Clock::get()?.unix_timestamp;
+        let p = &ctx.accounts.policy;
+        require!(p.status == PolicyStatus::Open as u8, ParachuteError::AlreadySettled);
+        require!(p.owner == ctx.accounts.owner.key(), ParachuteError::WrongBuyer);
+        require!(now < p.expiry, ParachuteError::PolicyEnded);
+        require!(now <= valid_until, ParachuteError::QuoteExpired);
+        let msg = sale_bytes(&p.key(), &p.owner, price, spot, valid_until);
+        verify_ed25519_prev(&ctx.accounts.ix_sysvar, &ctx.accounts.config.oracle, &msg)?;
+        let max_payout = p.max_payout;
+        require!(price <= max_payout, ParachuteError::BadParam);
+
+        if price > 0 {
+            let bump = ctx.accounts.config.bump;
+            let seeds: &[&[u8]] = &[b"config", &[bump]];
+            token::transfer(
+                CpiContext::new_with_signer(
+                    ctx.accounts.token_program.to_account_info(),
+                    Transfer {
+                        from: ctx.accounts.vault.to_account_info(),
+                        to: ctx.accounts.owner_usdc.to_account_info(),
+                        authority: ctx.accounts.config.to_account_info(),
+                    },
+                    &[seeds],
+                ),
+                price,
+            )?;
+        }
+        let c = &mut ctx.accounts.config;
+        c.reserved = c.reserved.checked_sub(max_payout).ok_or(ParachuteError::Math)?;
+        c.claims_paid = c.claims_paid.saturating_add(price);
+        let p = &mut ctx.accounts.policy;
+        p.status = PolicyStatus::SoldBack as u8;
+        p.settle_price = spot;
+        p.payout = price;
+        emit!(PolicySoldBack { policy: p.key(), owner: p.owner, price, spot });
+        Ok(())
+    }
+
+    /// Admin, once: create the loan book that tracks USDC out on loan.
+    pub fn init_book(ctx: Context<InitBook>) -> Result<()> {
+        let b = &mut ctx.accounts.book;
+        b.lent = 0;
+        b.opened = 0;
+        b.repaid = 0;
+        b.defaulted = 0;
+        b.bump = ctx.bumps.book;
+        Ok(())
+    }
+
+    /// Borrow USDC against a token, with no liquidation. The collateral goes into escrow and the
+    /// borrower gets the principal less an up-front fee, at terms the oracle signed. However far the
+    /// token falls, nothing is sold: repay by the end to get the collateral back, or walk away and
+    /// keep the USDC while the vault keeps the collateral. The fee is the price of that choice.
+    pub fn open_loan(ctx: Context<OpenLoan>, l: LoanQuote) -> Result<()> {
+        let now = Clock::get()?.unix_timestamp;
+        require!(now <= l.valid_until, ParachuteError::QuoteExpired);
+        require!(l.borrower == ctx.accounts.borrower.key(), ParachuteError::WrongBuyer);
+        require!(l.collateral_mint == ctx.accounts.collateral_mint.key(), ParachuteError::WrongMint);
+        require!(l.expiry > now && l.collateral_amount > 0, ParachuteError::BadParam);
+        require!(l.fee > 0 && l.fee < l.principal, ParachuteError::BadParam);
+        let msg = l.to_bytes();
+        verify_ed25519_prev(&ctx.accounts.ix_sysvar, &ctx.accounts.config.oracle, &msg)?;
+
+        let net = l.principal - l.fee;
+        let c = &ctx.accounts.config;
+        let held_after = ctx.accounts.vault.amount.checked_sub(net).ok_or(ParachuteError::VaultFull)?;
+        let lent_after = ctx.accounts.book.lent.checked_add(l.principal).ok_or(ParachuteError::Math)?;
+        // Open cover stays fully reserved in the vault, and cover plus loans stay under the cap.
+        require!(c.reserved <= held_after, ParachuteError::VaultFull);
+        let at_risk = (c.reserved as u128) + (lent_after as u128);
+        let nav_after = (held_after as u128) + (lent_after as u128);
+        require!(at_risk * 10_000 <= nav_after * (c.max_util_bps as u128), ParachuteError::VaultFull);
+
+        token::transfer(
+            CpiContext::new(
+                ctx.accounts.token_program.to_account_info(),
+                Transfer {
+                    from: ctx.accounts.borrower_collateral.to_account_info(),
+                    to: ctx.accounts.escrow.to_account_info(),
+                    authority: ctx.accounts.borrower.to_account_info(),
+                },
+            ),
+            l.collateral_amount,
+        )?;
+        let bump = c.bump;
+        let seeds: &[&[u8]] = &[b"config", &[bump]];
+        token::transfer(
+            CpiContext::new_with_signer(
+                ctx.accounts.token_program.to_account_info(),
+                Transfer {
+                    from: ctx.accounts.vault.to_account_info(),
+                    to: ctx.accounts.borrower_usdc.to_account_info(),
+                    authority: ctx.accounts.config.to_account_info(),
+                },
+                &[seeds],
+            ),
+            net,
+        )?;
+        let c = &mut ctx.accounts.config;
+        c.premiums_earned = c.premiums_earned.saturating_add(l.fee);
+        let b = &mut ctx.accounts.book;
+        b.lent = lent_after;
+        b.opened += 1;
+        let loan = &mut ctx.accounts.loan;
+        loan.loan_id = l.loan_id;
+        loan.borrower = l.borrower;
+        loan.collateral_mint = l.collateral_mint;
+        loan.collateral_amount = l.collateral_amount;
+        loan.principal = l.principal;
+        loan.fee = l.fee;
+        loan.strike = l.strike;
+        loan.start = now;
+        loan.expiry = l.expiry;
+        loan.status = LoanStatus::Open as u8;
+        loan.bump = ctx.bumps.loan;
+        loan.escrow_bump = ctx.bumps.escrow;
+        emit!(LoanOpened { loan: loan.key(), borrower: loan.borrower, collateral_mint: loan.collateral_mint, principal: loan.principal, fee: loan.fee, expiry: loan.expiry });
+        Ok(())
+    }
+
+    /// Pay the principal back and take the collateral home. Open until a day after the end.
+    pub fn repay_loan(ctx: Context<RepayLoan>) -> Result<()> {
+        let now = Clock::get()?.unix_timestamp;
+        let loan = &ctx.accounts.loan;
+        require!(loan.status == LoanStatus::Open as u8, ParachuteError::AlreadySettled);
+        require!(loan.borrower == ctx.accounts.borrower.key(), ParachuteError::WrongBuyer);
+        require!(now <= loan.expiry + GRACE_SECS, ParachuteError::PolicyEnded);
+        token::transfer(
+            CpiContext::new(
+                ctx.accounts.token_program.to_account_info(),
+                Transfer {
+                    from: ctx.accounts.borrower_usdc.to_account_info(),
+                    to: ctx.accounts.vault.to_account_info(),
+                    authority: ctx.accounts.borrower.to_account_info(),
+                },
+            ),
+            loan.principal,
+        )?;
+        let bump = ctx.accounts.config.bump;
+        let seeds: &[&[u8]] = &[b"config", &[bump]];
+        token::transfer(
+            CpiContext::new_with_signer(
+                ctx.accounts.token_program.to_account_info(),
+                Transfer {
+                    from: ctx.accounts.escrow.to_account_info(),
+                    to: ctx.accounts.borrower_collateral.to_account_info(),
+                    authority: ctx.accounts.config.to_account_info(),
+                },
+                &[seeds],
+            ),
+            loan.collateral_amount,
+        )?;
+        let b = &mut ctx.accounts.book;
+        b.lent = b.lent.checked_sub(loan.principal).ok_or(ParachuteError::Math)?;
+        b.repaid += 1;
+        let loan = &mut ctx.accounts.loan;
+        loan.status = LoanStatus::Repaid as u8;
+        emit!(LoanClosed { loan: loan.key(), repaid: true });
+        Ok(())
+    }
+
+    /// After the end and the grace day, anyone can close an unpaid loan. The collateral stays in
+    /// its escrow, owned by the vault, and the principal is written off the book.
+    pub fn close_unpaid_loan(ctx: Context<CloseUnpaidLoan>) -> Result<()> {
+        let now = Clock::get()?.unix_timestamp;
+        let loan = &ctx.accounts.loan;
+        require!(loan.status == LoanStatus::Open as u8, ParachuteError::AlreadySettled);
+        require!(now > loan.expiry + GRACE_SECS, ParachuteError::NotExpired);
+        let b = &mut ctx.accounts.book;
+        b.lent = b.lent.checked_sub(loan.principal).ok_or(ParachuteError::Math)?;
+        b.defaulted += 1;
+        let c = &mut ctx.accounts.config;
+        c.claims_paid = c.claims_paid.saturating_add(loan.principal);
+        let loan = &mut ctx.accounts.loan;
+        loan.status = LoanStatus::Kept as u8;
+        emit!(LoanClosed { loan: loan.key(), repaid: false });
+        Ok(())
+    }
+
     /// Publish the cost to insure a token, so any program can read it onchain.
     /// rates_bps and p_any_bps hold six entries: 1-day then 7-day, each for the
     /// 10-40%, 20-60% and 30-80% layers. A rate of 0 means Parachute refuses cover.
@@ -344,6 +538,51 @@ pub fn settle_bytes(policy: &Pubkey, mint: &Pubkey, price: u128, expiry: i64) ->
     v
 }
 
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Debug, PartialEq)]
+pub struct LoanQuote {
+    pub loan_id: u64,
+    pub borrower: Pubkey,
+    pub collateral_mint: Pubkey,
+    /// Collateral in the token's base units.
+    pub collateral_amount: u64,
+    /// USDC lent (base units), repaid in full to get the collateral back.
+    pub principal: u64,
+    /// USDC kept up front: the price of the no-liquidation choice.
+    pub fee: u64,
+    /// The price per token at which walking away beats repaying, 1e18-scaled.
+    pub strike: u128,
+    pub expiry: i64,
+    pub valid_until: i64,
+}
+
+impl LoanQuote {
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut v = Vec::with_capacity(LOAN_LEN);
+        v.extend_from_slice(LOAN_TAG);
+        v.extend_from_slice(&self.loan_id.to_le_bytes());
+        v.extend_from_slice(self.borrower.as_ref());
+        v.extend_from_slice(self.collateral_mint.as_ref());
+        v.extend_from_slice(&self.collateral_amount.to_le_bytes());
+        v.extend_from_slice(&self.principal.to_le_bytes());
+        v.extend_from_slice(&self.fee.to_le_bytes());
+        v.extend_from_slice(&self.strike.to_le_bytes());
+        v.extend_from_slice(&self.expiry.to_le_bytes());
+        v.extend_from_slice(&self.valid_until.to_le_bytes());
+        v
+    }
+}
+
+pub fn sale_bytes(policy: &Pubkey, owner: &Pubkey, price: u64, spot: u128, valid_until: i64) -> Vec<u8> {
+    let mut v = Vec::with_capacity(SALE_LEN);
+    v.extend_from_slice(SALE_TAG);
+    v.extend_from_slice(policy.as_ref());
+    v.extend_from_slice(owner.as_ref());
+    v.extend_from_slice(&price.to_le_bytes());
+    v.extend_from_slice(&spot.to_le_bytes());
+    v.extend_from_slice(&valid_until.to_le_bytes());
+    v
+}
+
 /// Check that the instruction right before this one is a native Ed25519 verify of
 /// `msg` by `signer`, with all data inside that instruction.
 fn verify_ed25519_prev(ix_acc: &AccountInfo, signer: &Pubkey, msg: &[u8]) -> Result<()> {
@@ -399,6 +638,7 @@ pub enum PolicyStatus {
     Open = 0,
     Expired = 1,
     PaidOut = 2,
+    SoldBack = 3,
 }
 
 #[account]
@@ -450,6 +690,8 @@ pub struct Deposit<'info> {
     pub depositor: Signer<'info>,
     #[account(mut, seeds = [b"config"], bump = config.bump)]
     pub config: Account<'info, Config>,
+    #[account(seeds = [b"book"], bump = book.bump)]
+    pub book: Account<'info, Book>,
     #[account(mut, address = config.vault)]
     pub vault: Account<'info, TokenAccount>,
     #[account(mut, token::mint = config.usdc_mint, token::authority = depositor)]
@@ -468,6 +710,8 @@ pub struct Withdraw<'info> {
     pub owner: Signer<'info>,
     #[account(mut, seeds = [b"config"], bump = config.bump)]
     pub config: Account<'info, Config>,
+    #[account(seeds = [b"book"], bump = book.bump)]
+    pub book: Account<'info, Book>,
     #[account(mut, address = config.vault)]
     pub vault: Account<'info, TokenAccount>,
     #[account(mut, token::mint = config.usdc_mint, token::authority = owner)]
@@ -517,6 +761,133 @@ pub struct SettlePolicy<'info> {
     #[account(address = ix_sysvar::ID)]
     pub ix_sysvar: UncheckedAccount<'info>,
     pub token_program: Program<'info, Token>,
+}
+
+#[derive(Accounts)]
+pub struct SellBack<'info> {
+    pub owner: Signer<'info>,
+    #[account(mut, seeds = [b"config"], bump = config.bump)]
+    pub config: Account<'info, Config>,
+    #[account(mut, address = config.vault)]
+    pub vault: Account<'info, TokenAccount>,
+    #[account(mut, seeds = [b"policy", policy.policy_id.to_le_bytes().as_ref()], bump = policy.bump)]
+    pub policy: Account<'info, Policy>,
+    #[account(mut, token::mint = config.usdc_mint, token::authority = owner)]
+    pub owner_usdc: Account<'info, TokenAccount>,
+    /// CHECK: the instructions sysvar, checked by address.
+    #[account(address = ix_sysvar::ID)]
+    pub ix_sysvar: UncheckedAccount<'info>,
+    pub token_program: Program<'info, Token>,
+}
+
+#[account]
+#[derive(InitSpace)]
+pub struct Book {
+    /// USDC out on open loans: part of the vault's value, but not in the vault.
+    pub lent: u64,
+    pub opened: u64,
+    pub repaid: u64,
+    pub defaulted: u64,
+    pub bump: u8,
+}
+
+#[repr(u8)]
+pub enum LoanStatus {
+    Open = 0,
+    Repaid = 1,
+    Kept = 2,
+}
+
+#[account]
+#[derive(InitSpace)]
+pub struct Loan {
+    pub loan_id: u64,
+    pub borrower: Pubkey,
+    pub collateral_mint: Pubkey,
+    pub collateral_amount: u64,
+    pub principal: u64,
+    pub fee: u64,
+    pub strike: u128,
+    pub start: i64,
+    pub expiry: i64,
+    pub status: u8,
+    pub bump: u8,
+    pub escrow_bump: u8,
+}
+
+#[derive(Accounts)]
+pub struct InitBook<'info> {
+    #[account(mut)]
+    pub admin: Signer<'info>,
+    #[account(seeds = [b"config"], bump = config.bump, has_one = admin)]
+    pub config: Account<'info, Config>,
+    #[account(init, payer = admin, space = 8 + Book::INIT_SPACE, seeds = [b"book"], bump)]
+    pub book: Account<'info, Book>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+#[instruction(l: LoanQuote)]
+pub struct OpenLoan<'info> {
+    #[account(mut)]
+    pub borrower: Signer<'info>,
+    #[account(mut, seeds = [b"config"], bump = config.bump)]
+    pub config: Account<'info, Config>,
+    #[account(mut, seeds = [b"book"], bump = book.bump)]
+    pub book: Account<'info, Book>,
+    #[account(mut, address = config.vault)]
+    pub vault: Account<'info, TokenAccount>,
+    #[account(mut, token::mint = config.usdc_mint, token::authority = borrower)]
+    pub borrower_usdc: Account<'info, TokenAccount>,
+    pub collateral_mint: Account<'info, Mint>,
+    #[account(mut, token::mint = collateral_mint, token::authority = borrower)]
+    pub borrower_collateral: Account<'info, TokenAccount>,
+    #[account(
+        init, payer = borrower, space = 8 + Loan::INIT_SPACE,
+        seeds = [b"loan", l.loan_id.to_le_bytes().as_ref()], bump
+    )]
+    pub loan: Account<'info, Loan>,
+    #[account(
+        init, payer = borrower, seeds = [b"escrow", l.loan_id.to_le_bytes().as_ref()], bump,
+        token::mint = collateral_mint, token::authority = config
+    )]
+    pub escrow: Account<'info, TokenAccount>,
+    /// CHECK: the instructions sysvar, checked by address.
+    #[account(address = ix_sysvar::ID)]
+    pub ix_sysvar: UncheckedAccount<'info>,
+    pub token_program: Program<'info, Token>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct RepayLoan<'info> {
+    pub borrower: Signer<'info>,
+    #[account(seeds = [b"config"], bump = config.bump)]
+    pub config: Account<'info, Config>,
+    #[account(mut, seeds = [b"book"], bump = book.bump)]
+    pub book: Account<'info, Book>,
+    #[account(mut, address = config.vault)]
+    pub vault: Account<'info, TokenAccount>,
+    #[account(mut, seeds = [b"loan", loan.loan_id.to_le_bytes().as_ref()], bump = loan.bump)]
+    pub loan: Account<'info, Loan>,
+    #[account(mut, seeds = [b"escrow", loan.loan_id.to_le_bytes().as_ref()], bump = loan.escrow_bump)]
+    pub escrow: Account<'info, TokenAccount>,
+    #[account(mut, token::mint = config.usdc_mint, token::authority = borrower)]
+    pub borrower_usdc: Account<'info, TokenAccount>,
+    #[account(mut, token::mint = loan.collateral_mint, token::authority = borrower)]
+    pub borrower_collateral: Account<'info, TokenAccount>,
+    pub token_program: Program<'info, Token>,
+}
+
+#[derive(Accounts)]
+pub struct CloseUnpaidLoan<'info> {
+    pub cranker: Signer<'info>,
+    #[account(mut, seeds = [b"config"], bump = config.bump)]
+    pub config: Account<'info, Config>,
+    #[account(mut, seeds = [b"book"], bump = book.bump)]
+    pub book: Account<'info, Book>,
+    #[account(mut, seeds = [b"loan", loan.loan_id.to_le_bytes().as_ref()], bump = loan.bump)]
+    pub loan: Account<'info, Loan>,
 }
 
 #[account]
@@ -582,6 +953,27 @@ pub struct PolicySold {
     pub expiry: i64,
 }
 #[event]
+pub struct LoanOpened {
+    pub loan: Pubkey,
+    pub borrower: Pubkey,
+    pub collateral_mint: Pubkey,
+    pub principal: u64,
+    pub fee: u64,
+    pub expiry: i64,
+}
+#[event]
+pub struct LoanClosed {
+    pub loan: Pubkey,
+    pub repaid: bool,
+}
+#[event]
+pub struct PolicySoldBack {
+    pub policy: Pubkey,
+    pub owner: Pubkey,
+    pub price: u64,
+    pub spot: u128,
+}
+#[event]
 pub struct PolicySettled {
     pub policy: Pubkey,
     pub settle_price: u128,
@@ -614,6 +1006,8 @@ pub enum ParachuteError {
     AlreadySettled,
     #[msg("Policy has not expired yet")]
     NotExpired,
+    #[msg("Policy has ended; settle it instead")]
+    PolicyEnded,
 }
 
 #[cfg(test)]
@@ -649,5 +1043,11 @@ mod tests {
         };
         assert_eq!(q.to_bytes().len(), QUOTE_LEN);
         assert_eq!(settle_bytes(&Pubkey::default(), &Pubkey::default(), 1, 1).len(), SETTLE_LEN);
+        assert_eq!(sale_bytes(&Pubkey::default(), &Pubkey::default(), 1, 1, 1).len(), SALE_LEN);
+        let l = LoanQuote {
+            loan_id: 1, borrower: Pubkey::default(), collateral_mint: Pubkey::default(),
+            collateral_amount: 1, principal: 2, fee: 1, strike: 1, expiry: 1, valid_until: 1,
+        };
+        assert_eq!(l.to_bytes().len(), LOAN_LEN);
     }
 }
