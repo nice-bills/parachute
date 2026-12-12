@@ -8,7 +8,7 @@ import { PublicKey } from "@solana/web3.js";
 import Attribution from "@/components/Attribution";
 import More from "@/components/More";
 import FloorChart from "@/components/FloorChart";
-import { buyIxs, sendWith, fmtPrice, fmtUsd, pct, explorer, SignedQuote } from "@/lib/client";
+import { buyIxs, sendWith, walletFunds, fmtPrice, fmtUsd, pct, explorer, SignedQuote } from "@/lib/client";
 import { policyPda } from "@/lib/onchain";
 import { replay } from "@/lib/replay";
 import { walletHoldings, fmtAmount } from "@/lib/holdings";
@@ -154,6 +154,33 @@ export default function Home() {
     [data, sel, tenor],
   );
   const price = sel ? discounted(sel.rate, cover, streak) : 0;
+  // What the connected wallet holds on devnet, so the page can offer test funds before Buy
+  // rather than letting the wallet warn that the transaction would fail.
+  const [funds, setFunds] = useState<{ sol: number; usdc: number } | null>(null);
+  const [fauceting, setFauceting] = useState(false);
+  const loadFunds = useCallback(async () => {
+    if (!publicKey || !usdcMint) return setFunds(null);
+    setFunds(await walletFunds(connection, publicKey, new PublicKey(usdcMint)).catch(() => null));
+  }, [connection, publicKey, usdcMint]);
+  useEffect(() => {
+    loadFunds();
+  }, [loadFunds]);
+  const needFunds = !!publicKey && !!funds && (funds.usdc < price || funds.sol < 0.003);
+  async function getTestFunds() {
+    if (!publicKey) return;
+    setFauceting(true);
+    setErr(null);
+    try {
+      const r = await fetch("/api/faucet", { method: "POST", body: JSON.stringify({ owner: publicKey.toBase58() }) }).then((r) => r.json());
+      if (r.error) throw new Error(r.error);
+      await new Promise((ok) => setTimeout(ok, 1500));
+      await loadFunds();
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setFauceting(false);
+    }
+  }
   const saved = sel ? cover * sel.rate - price : 0;
   const handleLabel = sel ? `−${floorPct}% · ${sel.ok ? fmtUsd(price) : "no cover"}` : "";
   const weekdayOnly = data?.group === "stock" || data?.group === "rwa";
@@ -178,9 +205,11 @@ export default function Home() {
       const sig = await sendWith(connection, publicKey, (tx, c) => sendTransaction(tx, c), buyIxs(sq, new PublicKey(usdcMint)));
       setDone({ sig, policy: policyPda(BigInt(sq.quote.policyId)).toBase58() });
       loadStreak(publicKey);
+      loadFunds();
     } catch (e) {
       const m = (e as Error).message;
-      setErr(/insufficient|0x1\b/.test(m) ? "Not enough test USDC. Use “Get test USDC” at the top." : m);
+      setErr(m);
+      loadFunds();
     } finally {
       setBusy(null);
     }
@@ -316,7 +345,7 @@ export default function Home() {
         {!picker && <p className="text-sm text-ink-3">Tap a blue word to change it, or drag the floor on the chart.</p>}
       </section>
 
-      {err && <div className="rounded-2xl bg-bad/[0.08] px-4 py-3 text-sm text-bad">{err}</div>}
+      {err && <div className="hidden rounded-2xl bg-bad/[0.08] px-4 py-3 text-sm text-bad lg:block">{err}</div>}
       {loading && !data && <div className="text-sm text-ink-2">Reading a year of prices from CoinGecko…</div>}
 
       {data && sel && (
@@ -417,6 +446,22 @@ export default function Home() {
                       </button>
                     )}
                   </div>
+                ) : needFunds ? (
+                  <div className="flex items-center gap-3">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[15px] font-semibold text-ink">
+                        {funds && funds.usdc < price ? `You need ${fmtUsd(price)} of test USDC` : "You need a little devnet SOL for the fee"}
+                      </p>
+                      <p className="text-[13px] leading-snug text-ink-2">It&apos;s free on devnet: 1,000 test USDC, plus SOL for fees.</p>
+                    </div>
+                    <button
+                      onClick={getTestFunds}
+                      disabled={fauceting}
+                      className="min-h-12 shrink-0 rounded-full bg-accent px-5 text-[15px] font-bold text-white transition-transform duration-150 active:scale-[0.97] disabled:opacity-50"
+                    >
+                      {fauceting ? "Sending…" : "Get test USDC"}
+                    </button>
+                  </div>
                 ) : (
                   <div className="flex items-center gap-4">
                     <div className="min-w-0 flex-1">
@@ -443,6 +488,7 @@ export default function Home() {
                   </p>
                 )}
                 {busy && <p className="mt-1 text-xs text-ink-2">{busy}</p>}
+                {err && !busy && <p className="mt-1.5 text-[13px] leading-snug text-bad">{err}</p>}
                 {done && (
                   <a className="mt-1 block text-sm font-medium text-good underline" href={explorer("address", done.policy)} target="_blank" rel="noreferrer">
                     You&apos;re covered. See your policy on Solana

@@ -9,11 +9,12 @@ import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { WalletReadyState, type WalletName } from "@solana/wallet-adapter-base";
 // The name Solana's Mobile Wallet Adapter registers under on Android.
 const SolanaMobileWalletAdapterWalletName = "Mobile Wallet Adapter";
-import { confirm, explorer } from "@/lib/client";
+import { confirm, explainFailure, explorer } from "@/lib/client";
 import { RETURNED_TX_KEY, type ReturnedTx } from "@/lib/deeplinkWallet";
 import bs58 from "bs58";
 
-function explain(msg: string) {
+function explain(msg: string, logs?: string[]) {
+  if (logs?.length || /Simulation failed/i.test(msg)) return `Solana turned it down: ${explainFailure(logs, msg)}`;
   if (/blockhash not found|block height exceeded/i.test(msg)) return "Solana turned it down because it took too long to approve. Please try again.";
   if (/insufficient|0x1\b/i.test(msg)) return "Solana turned it down: the wallet doesn't have enough devnet SOL or test USDC.";
   return `Solana turned it down: ${msg.split("\n")[0].slice(0, 140)}`;
@@ -159,7 +160,8 @@ function PhoneReturnNotice() {
           // Sent twice (for example after a reload) is fine; anything else is the real reason it failed.
           const msg = (e as Error).message || "";
           if (!/already been processed/i.test(msg)) {
-            setR({ ...ret, signature: undefined, error: explain(msg) });
+            const logs = (e as { logs?: string[] }).logs ?? (await (e as { getLogs?: (c: unknown) => Promise<string[]> }).getLogs?.(connection).catch(() => undefined));
+            setR({ ...ret, signature: undefined, error: explain(msg, logs) });
             return;
           }
         }
@@ -175,7 +177,14 @@ function PhoneReturnNotice() {
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
           {r.error ? (
-            <p className="text-ink">{r.error.startsWith("Solana") ? r.error : <>{r.wallet} didn&apos;t sign it: {r.error}</>}</p>
+            <>
+              <p className="text-ink">{r.error.startsWith("Solana") ? r.error : <>{r.wallet} didn&apos;t sign it: {r.error}</>}</p>
+              {!r.error.startsWith("Solana") && (
+                <p className="mt-1 text-xs text-ink-2">
+                  If {r.wallet} said it couldn&apos;t simulate the request, check that its Testnet Mode is set to Solana Devnet, then tap Buy again.
+                </p>
+              )}
+            </>
           ) : state === "checking" ? (
             <p className="text-ink">{r.wallet} sent it. Waiting for Solana to confirm…</p>
           ) : state === "done" ? (

@@ -1,6 +1,6 @@
 "use client";
 // Browser-side helpers: build Parachute transactions for the connected wallet.
-import { Connection, PublicKey, Transaction, TransactionInstruction, ComputeBudgetProgram } from "@solana/web3.js";
+import { Connection, PublicKey, Transaction, TransactionInstruction, ComputeBudgetProgram, VersionedTransaction } from "@solana/web3.js";
 import { getAssociatedTokenAddressSync, createAssociatedTokenAccountIdempotentInstruction } from "@solana/spl-token";
 import { buyPolicyIx, depositIx, withdrawIx, ed25519Ix, Quote } from "./onchain";
 
@@ -17,12 +17,42 @@ export async function confirm(c: Connection, sig: string, timeoutMs = 60_000) {
   throw new Error("Timed out waiting for confirmation");
 }
 
+/** What a wallet holds on devnet: SOL for fees and Parachute's test USDC. */
+export async function walletFunds(c: Connection, owner: PublicKey, usdcMint: PublicKey) {
+  const ata = getAssociatedTokenAddressSync(usdcMint, owner);
+  const [lamports, usdc] = await Promise.all([
+    c.getBalance(owner, "confirmed"),
+    c.getTokenAccountBalance(ata, "confirmed").then((r) => Number(r.value.amount) / 1e6, () => 0),
+  ]);
+  return { sol: lamports / 1e9, usdc };
+}
+
+/** Turn a failed simulation into a sentence a person can act on. */
+export function explainFailure(logs: string[] | null | undefined, err: unknown): string {
+  const all = (logs ?? []).join("\n");
+  const e = JSON.stringify(err ?? "");
+  if (/InvalidAccountForFee|AccountNotFound|InsufficientFundsForFee|insufficient lamports/i.test(e + all)) return "This wallet has no devnet SOL to pay the fee.";
+  if (/AccountNotInitialized|expected this account to be already initialized|InvalidAccountData|could not find account/i.test(all))
+    return "This wallet has no test USDC yet.";
+  const anchor = all.match(/Error Message: ([^.\n]+)/)?.[1];
+  if (anchor) return /expired/i.test(anchor) ? "The price quote ran out while you approved. Tap Buy again." : `${anchor}.`;
+  if (/insufficient funds/i.test(all)) return "This wallet doesn't have enough test USDC for this cover.";
+  if (/BlockhashNotFound/i.test(e)) return "Solana's network moved on while you approved. Tap Buy again.";
+  return "Solana would reject this transaction.";
+}
+
 export async function sendWith(c: Connection, payer: PublicKey, send: SendFn, ixs: TransactionInstruction[]) {
   const { blockhash, lastValidBlockHeight } = await c.getLatestBlockhash("confirmed");
   const tx = new Transaction({ feePayer: payer, blockhash, lastValidBlockHeight }).add(
     ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 2000 }),
     ...ixs,
   );
+  // Try it on devnet first, so a problem shows here in plain words instead of as a
+  // "failed to simulate" warning inside the wallet.
+  const sim = await c
+    .simulateTransaction(new VersionedTransaction(tx.compileMessage()), { sigVerify: false, commitment: "confirmed" })
+    .catch(() => null);
+  if (sim?.value.err) throw new Error(explainFailure(sim.value.logs, sim.value.err));
   const sig = await send(tx, c);
   return confirm(c, sig);
 }
