@@ -10,7 +10,7 @@ import { WalletReadyState, type WalletName } from "@solana/wallet-adapter-base";
 // The name Solana's Mobile Wallet Adapter registers under on Android.
 const SolanaMobileWalletAdapterWalletName = "Mobile Wallet Adapter";
 import { confirm, explainFailure, explorer } from "@/lib/client";
-import { RETURNED_TX_KEY, type ReturnedTx } from "@/lib/deeplinkWallet";
+import { RETURNED_TX_KEY, TX_DONE_KEY, TX_FINISHED_EVENT, WAITING_KEY, type ReturnedTx, type TxDone } from "@/lib/deeplinkWallet";
 import bs58 from "bs58";
 
 function explain(msg: string, logs?: string[]) {
@@ -136,6 +136,22 @@ export function ConnectButton() {
   );
 }
 
+/** Run `cb` when a wallet trip that this tab started finished in the tab iOS opened. */
+export function useTxFinished(cb: (d: TxDone) => void) {
+  useEffect(() => {
+    const h = (e: Event) => cb((e as CustomEvent<TxDone>).detail);
+    window.addEventListener(TX_FINISHED_EVENT, h);
+    return () => window.removeEventListener(TX_FINISHED_EVENT, h);
+  }, [cb]);
+}
+
+/** Tell the site's other tabs how the wallet trip ended (iOS brings you back in a new tab). */
+function publishDone(r: ReturnedTx, ok: boolean, error?: string) {
+  try {
+    localStorage.setItem(TX_DONE_KEY, JSON.stringify({ wallet: r.wallet, label: r.label, signature: r.signature, ok, error, at: Date.now() } satisfies TxDone));
+  } catch {}
+}
+
 // After an iPhone wallet approves a transaction it sends you back to a fresh page.
 // This says what happened and waits for Solana to confirm it.
 /** What the wallet app sent back, shown at the top of the page (in the flow, so it hides nothing). */
@@ -144,6 +160,38 @@ export function PhoneReturnNotice() {
   const [r, setR] = useState<ReturnedTx | null>(null);
   const [state, setState] = useState<"checking" | "done" | "failed">("checking");
   const [many, setMany] = useState<{ ok: number; total: number } | null>(null);
+  // The tab that went to the wallet: when the result shows up from the tab iOS opened, show it here too.
+  useEffect(() => {
+    function pickup() {
+      let waiting = 0;
+      let d: TxDone | null = null;
+      try {
+        waiting = Number(sessionStorage.getItem(WAITING_KEY) || 0);
+        if (!waiting) return;
+        d = JSON.parse(localStorage.getItem(TX_DONE_KEY) || "null");
+      } catch {
+        return;
+      }
+      if (!d || d.at < waiting) return;
+      sessionStorage.removeItem(WAITING_KEY);
+      setR({ wallet: d.wallet, label: d.label, signature: d.signature, error: d.error, at: d.at });
+      setState(d.ok ? "done" : "failed");
+      window.dispatchEvent(new CustomEvent<TxDone>(TX_FINISHED_EVENT, { detail: d }));
+    }
+    pickup();
+    const iv = setInterval(pickup, 1500);
+    window.addEventListener("storage", pickup);
+    window.addEventListener("focus", pickup);
+    window.addEventListener("pageshow", pickup);
+    document.addEventListener("visibilitychange", pickup);
+    return () => {
+      clearInterval(iv);
+      window.removeEventListener("storage", pickup);
+      window.removeEventListener("focus", pickup);
+      window.removeEventListener("pageshow", pickup);
+      document.removeEventListener("visibilitychange", pickup);
+    };
+  }, []);
   useEffect(() => {
     let v: ReturnedTx | null = null;
     try {
@@ -170,6 +218,7 @@ export function PhoneReturnNotice() {
         );
         const ok = results.filter(Boolean).length;
         setMany({ ok, total });
+        publishDone(ret, ok > 0, ok ? undefined : "Solana didn't confirm them.");
         return setState(ok ? "done" : "failed");
       }
       if (ret.signed) {
@@ -180,13 +229,28 @@ export function PhoneReturnNotice() {
           const msg = (e as Error).message || "";
           if (!/already been processed/i.test(msg)) {
             const logs = (e as { logs?: string[] }).logs ?? (await (e as { getLogs?: (c: unknown) => Promise<string[]> }).getLogs?.(connection).catch(() => undefined));
-            setR({ ...ret, signature: undefined, error: explain(msg, logs) });
+            const error = explain(msg, logs);
+            setR({ ...ret, signature: undefined, error });
+            publishDone({ ...ret, signature: undefined }, false, error);
             return;
           }
         }
       }
-      if (!ret.signature) return setState("failed");
-      await confirm(connection, ret.signature, 90_000).then(() => setState("done"), () => setState("failed"));
+      if (ret.error) return publishDone(ret, false, `${ret.wallet} didn't sign it: ${ret.error}`);
+      if (!ret.signature) {
+        publishDone(ret, false, "The wallet sent nothing back.");
+        return setState("failed");
+      }
+      await confirm(connection, ret.signature, 90_000).then(
+        () => {
+          setState("done");
+          publishDone(ret, true);
+        },
+        () => {
+          setState("failed");
+          publishDone(ret, false, "Solana hasn't confirmed it yet.");
+        },
+      );
     })();
   }, [connection]);
   if (!r) return null;

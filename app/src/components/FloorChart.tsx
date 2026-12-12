@@ -113,7 +113,7 @@ export default function FloorChart({ history, price, tenor, floorPct, limitPct, 
     <div className="space-y-1.5">
       <div
         ref={box}
-        className="relative h-[300px] select-none md:h-[340px]"
+        className="relative h-[230px] select-none sm:h-[280px] md:h-[340px]"
         onPointerDown={onDown}
         onPointerMove={onMove}
         onPointerUp={onUp}

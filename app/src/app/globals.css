@@ -72,7 +72,9 @@
   --seg-on-bg: #eee9df;
   --seg-on-fg: #151412;
 }
+html,
 body {
+  overflow-x: clip;
   font-family: var(--font-inter-tight), system-ui, sans-serif;
   background: var(--color-paper);
   color: var(--color-ink);

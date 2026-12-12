@@ -59,6 +59,18 @@ const pendingKey = (k: Kind) => `parachute:${k}:pending`; // dapp keypair while 
 const txLabelKey = (k: Kind) => `parachute:${k}:txlabel`;
 export const RETURNED_TX_KEY = "parachute:returned-tx";
 export const RETURNED_TX_EVENT = "parachute:returned-tx";
+// iOS opens the wallet's way back in a new Safari tab. The tab that sent you to the wallet keeps a
+// note (per tab) that it's waiting; the tab the wallet opens writes the result where every tab of
+// the site can read it, so the first tab updates itself when you go back to it.
+export const WAITING_KEY = "parachute:waiting";
+export const TX_DONE_KEY = "parachute:tx-done";
+export const TX_FINISHED_EVENT = "parachute:tx-finished";
+export type TxDone = { wallet: string; label?: string; signature?: string; ok: boolean; error?: string; at: number };
+function markWaiting() {
+  try {
+    sessionStorage.setItem(WAITING_KEY, String(Date.now()));
+  } catch {}
+}
 
 /** True on an iPhone/iPad/Android browser that has no wallet built in (not a wallet's own browser). */
 export function isPlainPhoneBrowser() {
@@ -120,6 +132,10 @@ function handleReturn() {
   const q = new URLSearchParams(window.location.search);
   const tag = q.get(RET);
   if (!tag) return;
+  // Came back to the same tab: this tab handles the result itself.
+  try {
+    sessionStorage.removeItem(WAITING_KEY);
+  } catch {}
   const [kind, what] = tag.split("-") as [Kind, string];
   if (!CFG[kind]) return;
   const err = q.get("errorMessage") || q.get("errorCode");
@@ -244,6 +260,7 @@ class DeeplinkWalletAdapter extends BaseWalletAdapter {
       const { nonce, payload } = encrypt({ transaction: bs58.encode(bytes), session: s.session }, shared);
       // Phantom no longer supports signAndSendTransaction by deeplink, so ask only for a signature;
       // the page sends the signed transaction to Solana when the wallet brings you back.
+      markWaiting();
       open(this.kind, "signTransaction", {
         dapp_encryption_public_key: bs58.encode(nacl.box.keyPair.fromSecretKey(bs58.decode(s.dappSecret)).publicKey),
         nonce,
@@ -268,6 +285,7 @@ class DeeplinkWalletAdapter extends BaseWalletAdapter {
     );
     const shared = sharedSecret(s.walletKey, s.dappSecret);
     const { nonce, payload } = encrypt({ transactions: encoded, session: s.session }, shared);
+    markWaiting();
     open(this.kind, "signAllTransactions", {
       dapp_encryption_public_key: bs58.encode(nacl.box.keyPair.fromSecretKey(bs58.decode(s.dappSecret)).publicKey),
       nonce,

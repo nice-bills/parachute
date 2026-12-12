@@ -5,6 +5,7 @@ import { PublicKey } from "@solana/web3.js";
 import { fmtPrice, fmtUsd, short, explorer, pct, sellBackIxs, sendWith, type SignedSale } from "@/lib/client";
 import { labelNextPhoneTx } from "@/lib/deeplinkWallet";
 import { PageHead, Pill, Segmented } from "@/components/ui";
+import { useTxFinished } from "@/components/WalletConnect";
 
 type P = {
   address: string; owner: string; mint: string; cover: number; premium: number; maxPayout: number; s0: number;
@@ -67,6 +68,18 @@ export default function Policies() {
       .then((n) => setNames((x) => ({ ...x, ...n })))
       .catch(() => undefined);
   }, [all, names]);
+
+  useTxFinished(
+    useCallback(
+      (d) => {
+        setBusy(null);
+        setOffer(null);
+        setMsg(d.ok ? `${d.label ?? "It"} went through.` : d.error ?? "It didn't go through.");
+        load();
+      },
+      [load],
+    ),
+  );
 
   async function settle(p: P) {
     setBusy(p.address);

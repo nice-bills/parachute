@@ -45,7 +45,7 @@ export default function SlideToConfirm({
   return (
     <div
       ref={track}
-      className={`light relative flex h-16 items-center overflow-hidden rounded-full bg-surface select-none ${disabled ? "opacity-50" : ""}`}
+      className={`light relative flex h-16 w-full min-w-0 items-center overflow-hidden rounded-full bg-surface select-none ${disabled ? "opacity-50" : ""}`}
       style={{ touchAction: "none" }}
     >
       <div
@@ -80,12 +80,12 @@ export default function SlideToConfirm({
         )}
       </button>
       <span
-        className="pointer-events-none flex-1 truncate pl-4 pr-2 text-[16px] font-semibold text-ink-2"
+        className="pointer-events-none min-w-0 flex-1 truncate pl-4 pr-2 text-[16px] font-semibold text-ink-2"
         style={{ opacity: 1 - progress * 1.4 }}
       >
         {busy ?? label}
       </span>
-      {right && <span className="pointer-events-none pr-6 font-display text-[18px] font-extrabold tracking-[-0.02em] text-ink num">{right}</span>}
+      {right && <span className="pointer-events-none shrink-0 pr-6 font-display text-[18px] font-extrabold tracking-[-0.02em] text-ink num">{right}</span>}
     </div>
   );
 }

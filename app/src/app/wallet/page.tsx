@@ -6,10 +6,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { PublicKey, Transaction } from "@solana/web3.js";
-import { labelNextPhoneTx } from "@/lib/deeplinkWallet";
+import { labelNextPhoneTx, type TxDone } from "@/lib/deeplinkWallet";
 import { buildChecked, buyIxs, sendSigned, sendWith, walletFunds, fmtUsd, pct, short, explorer, type SignedQuote } from "@/lib/client";
 import { walletHoldings, fmtAmount, type Holding } from "@/lib/holdings";
-import { useConnectSheet } from "@/components/WalletConnect";
+import { useConnectSheet, useTxFinished } from "@/components/WalletConnect";
 import { PageHead, Segmented, Stat, Pill, TokenDot } from "@/components/ui";
 import Attribution from "@/components/Attribution";
 
@@ -104,6 +104,12 @@ export default function WalletPage() {
   }, []);
 
   const mint = vault?.usdcMint;
+  useTxFinished(
+    useCallback((d: TxDone) => {
+      setBusy(null);
+      if (!d.ok) setErr(d.error ?? "It didn't go through.");
+    }, []),
+  );
   const loadFunds = useCallback(async () => {
     if (!publicKey || !mint) return;
     setFunds(await walletFunds(connection, publicKey, new PublicKey(mint)).catch(() => null));
