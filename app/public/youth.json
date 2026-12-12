@@ -1,0 +1,47 @@
+{
+ "builtAt": "2026-12-12T10:14:55.094Z",
+ "source": "CoinGecko daily closes of 13 Solana tokens first priced in the last year",
+ "method": "payout in windows starting at each age, divided by payout in windows starting after day 60, same tokens, floors 10/20/30",
+ "tokens": 13,
+ "buckets": [
+  "0-7",
+  "7-14",
+  "14-30"
+ ],
+ "tenors": {
+  "1": {
+   "0-7": {
+    "mult": 12.434,
+    "pAnyMult": 5.717,
+    "windows": 91
+   },
+   "7-14": {
+    "mult": 9.003,
+    "pAnyMult": 4.677,
+    "windows": 91
+   },
+   "14-30": {
+    "mult": 6.259,
+    "pAnyMult": 3.941,
+    "windows": 208
+   }
+  },
+  "7": {
+   "0-7": {
+    "mult": 3.998,
+    "pAnyMult": 2.255,
+    "windows": 91
+   },
+   "7-14": {
+    "mult": 3.649,
+    "pAnyMult": 2.161,
+    "windows": 91
+   },
+   "14-30": {
+    "mult": 3.455,
+    "pAnyMult": 1.973,
+    "windows": 208
+   }
+  }
+ }
+}

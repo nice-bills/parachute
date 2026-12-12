@@ -8,6 +8,7 @@ import { ConnectButton } from "./WalletConnect";
 
 const LINKS = [
   ["/", "Get cover"],
+  ["/wallet", "Wallet"],
   ["/explore", "Explore"],
   ["/report", "This week"],
   ["/policies", "Policies"],

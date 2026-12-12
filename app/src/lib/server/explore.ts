@@ -22,7 +22,7 @@ export async function buildExplore(log: (m: string) => void = () => undefined): 
   const skipped: { id: string; why: string }[] = [];
   for (const u of UNIVERSE) {
     try {
-      const t = await quotesFor(u.id);
+      const t = await quotesFor(u.id, { facts: false });
       const q7 = t.quotes.filter((q) => q.tenor === 7).sort((a, b) => a.layer - b.layer);
       const r = replay(t.history, 7, { floorDrop: 0.1, limitDrop: 0.4 });
       rows.push({

@@ -143,6 +143,7 @@ export function PhoneReturnNotice() {
   const { connection } = useConnection();
   const [r, setR] = useState<ReturnedTx | null>(null);
   const [state, setState] = useState<"checking" | "done" | "failed">("checking");
+  const [many, setMany] = useState<{ ok: number; total: number } | null>(null);
   useEffect(() => {
     let v: ReturnedTx | null = null;
     try {
@@ -153,6 +154,24 @@ export function PhoneReturnNotice() {
     setR(v);
     const ret = v;
     (async () => {
+      if (ret.signedAll?.length) {
+        // "Protect all": send each policy, then count how many Solana confirmed.
+        const total = ret.signedAll.length;
+        const sigs = ret.signatures ?? [];
+        const results = await Promise.all(
+          ret.signedAll.map(async (t, i) => {
+            try {
+              await connection.sendRawTransaction(bs58.decode(t), { skipPreflight: false, maxRetries: 5 });
+            } catch (e) {
+              if (!/already been processed/i.test((e as Error).message || "")) return false;
+            }
+            return sigs[i] ? confirm(connection, sigs[i], 90_000).then(() => true, () => false) : false;
+          }),
+        );
+        const ok = results.filter(Boolean).length;
+        setMany({ ok, total });
+        return setState(ok ? "done" : "failed");
+      }
       if (ret.signed) {
         try {
           await connection.sendRawTransaction(bs58.decode(ret.signed), { skipPreflight: false, maxRetries: 5 });
@@ -189,7 +208,9 @@ export function PhoneReturnNotice() {
           ) : state === "checking" ? (
             <p className="text-ink">{r.wallet} sent it. Waiting for Solana to confirm…</p>
           ) : state === "done" ? (
-            <p className="text-good">{what} went through.</p>
+            <p className="text-good">
+              {many && many.ok < many.total ? `${many.ok} of ${many.total} went through. Open Policies to see which.` : `${what} went through.`}
+            </p>
           ) : (
             <p className="text-bad">Solana hasn&apos;t confirmed it yet.</p>
           )}

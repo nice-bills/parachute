@@ -6,7 +6,7 @@ import { Connection, PublicKey } from "@solana/web3.js";
 const MAINNET = process.env.NEXT_PUBLIC_MAINNET_RPC_URL || "https://api.mainnet-beta.solana.com";
 const PROGRAMS = ["TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"];
 
-export type Holding = { id: string; symbol: string; amount: number; usd: number };
+export type Holding = { id: string; mint: string; symbol: string; name: string; image?: string; amount: number; usd: number; listed: boolean };
 
 export async function walletHoldings(owner: PublicKey): Promise<Holding[]> {
   const c = new Connection(MAINNET, "confirmed");

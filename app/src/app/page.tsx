@@ -23,8 +23,14 @@ type Q = {
   maxCoverUsd: number | null; tenor: number; floorPct: number; floorDrop: number; limitDrop: number;
 };
 type Data = {
-  coin: { id: string; symbol: string; name: string; image: string; mint: string | null; price: number; marketCap: number; volume24h: number; change24h: number | null };
+  coin: { id: string; symbol: string; name: string; image: string; mint: string | null; price: number; marketCap: number; volume24h: number; change24h: number | null; source?: "coingecko" | "onchain" };
   tier: string; days: number; history: [number, number][]; grid: Q[]; plan: string; at: string; group: string | null; error?: string;
+  young: { ageDays: number; hours: number; bucket: string; tokensInStudy: number } | null;
+  onchain: {
+    liquidityUsd: number; pools: number; holders: number | null; top10Pct: number | null;
+    mintAuthority: string | null; freezeAuthority: string | null; gtScore: number | null; ageDays: number | null;
+  } | null;
+  refusal: string | null;
 };
 
 const PICKS: [string, string][] = [["bonk", "BONK"], ["dogwifcoin", "WIF"], ["solana", "SOL"], ["nvidia-xstock", "NVDAx"], ["tether-gold-tokens", "Gold"]];
@@ -49,6 +55,50 @@ function Blank({ cap, children, ...props }: React.ButtonHTMLAttributes<HTMLButto
       {children}
       <Cap>{cap}</Cap>
     </button>
+  );
+}
+
+/** What CoinGecko's onchain data says about the token, as the checks Parachute runs before it covers it. */
+function OnchainCheck({ d }: { d: Data }) {
+  const o = d.onchain!;
+  const big = (n: number) => (n >= 1e6 ? `$${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `$${Math.round(n / 1e3)}K` : `$${Math.round(n)}`);
+  const checks: { label: string; value: string; ok: boolean | null }[] = [
+    { label: "In its pools", value: big(o.liquidityUsd), ok: o.liquidityUsd >= 50_000 },
+    { label: "Traded today", value: big(d.coin.volume24h), ok: d.coin.volume24h >= 50_000 },
+    { label: "Can mint more", value: o.mintAuthority ? "Yes" : "No", ok: !o.mintAuthority },
+    { label: "Can freeze", value: o.freezeAuthority ? "Yes" : "No", ok: !o.freezeAuthority },
+  ];
+  if (o.top10Pct !== null) checks.push({ label: "Top 10 wallets", value: `${Math.round(o.top10Pct)}%`, ok: o.top10Pct <= 60 });
+  if (o.holders !== null) checks.push({ label: "Holders", value: o.holders.toLocaleString("en-US"), ok: null });
+  if (o.ageDays !== null) checks.push({ label: "First pool", value: o.ageDays < 2 ? `${Math.round(o.ageDays * 24)} hours ago` : `${Math.round(o.ageDays)} days ago`, ok: null });
+  return (
+    <section className="space-y-3 rounded-[22px] bg-surface p-5">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="font-display text-[18px] font-extrabold tracking-[-0.02em] text-ink">
+          {d.coin.source === "onchain" ? `${d.coin.symbol} read from its pools` : `${d.coin.symbol} on Solana`}
+        </h2>
+        <span className="text-xs text-ink-3">CoinGecko onchain data, {o.pools} {o.pools === 1 ? "pool" : "pools"}</span>
+      </div>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4">
+        {checks.map((c) => (
+          <div key={c.label} className="rounded-2xl bg-paper px-3 py-2.5">
+            <div className="text-xs text-ink-3">{c.label}</div>
+            <div className={`text-[15px] font-semibold num ${c.ok === false ? "text-bad" : "text-ink"}`}>{c.value}</div>
+          </div>
+        ))}
+      </div>
+      {d.young && (
+        <p className="text-[13px] leading-relaxed text-ink-2">
+          {d.coin.symbol} is in its {d.young.bucket} of trading. New tokens crash far more often, so its price leans on how{" "}
+          {d.young.tokensInStudy} Solana tokens moved in their own first weeks, measured from CoinGecko history. It gets 1 or 7-day cover.
+        </p>
+      )}
+      {d.coin.source === "onchain" && !d.young && (
+        <p className="text-[13px] leading-relaxed text-ink-2">
+          CoinGecko has no coin page for it yet, so it&apos;s priced from {d.days} days of its deepest pool and settles on the middle price of its three deepest pools, hour by hour.
+        </p>
+      )}
+    </section>
   );
 }
 
@@ -81,6 +131,7 @@ export default function Home() {
       if (r.error) throw new Error(r.error);
       setData(r);
       if ((r.group === "stock" || r.group === "rwa")) setTenor((t) => (t % 7 === 0 && t <= 14 ? t : 7));
+      if (r.young) setTenor((t) => (t === 1 || t === 7 ? t : 7));
     } catch (e) {
       setErr((e as Error).message);
     } finally {
@@ -117,7 +168,7 @@ export default function Home() {
     walletHoldings(publicKey)
       .then((h) => {
         if (!live || !h.length || touched.current) return;
-        const top = h[0];
+        const top = h.find((x) => x.listed) ?? h[0];
         setAmount(Math.min(100_000, Math.max(10, Math.round(top.usd / 10) * 10)));
         setFromWallet(`Filled in from your wallet: ${fmtAmount(top.amount)} ${top.symbol}, about ${fmtUsd(top.usd, 0)}.`);
         load(top.id);
@@ -145,7 +196,7 @@ export default function Home() {
     () => rows.filter((q) => [10, 20, 30, floorPct].includes(q.floorPct)),
     [rows, floorPct],
   );
-  const lengths = data?.group === "stock" || data?.group === "rwa" ? TENORS.filter((t) => t % 7 === 0) : TENORS;
+  const lengths = data?.young ? [1, 7] : data?.group === "stock" || data?.group === "rwa" ? TENORS.filter((t) => t % 7 === 0) : TENORS;
   const sym = data?.coin.symbol.toUpperCase() ?? "";
   const floorPx = data && sel ? data.coin.price * (1 - sel.floorDrop) : 0;
   const ends = new Date((data ? Date.parse(data.at) : 0) + tenor * 86_400_000).toLocaleDateString("en", { month: "short", day: "numeric" });
@@ -432,7 +483,7 @@ export default function Home() {
                   <div className="flex items-center gap-3">
                     <div className="min-w-0 flex-1">
                       <p className="text-[15px] font-semibold text-ink">
-                        {closedToday ? `${sym} can be covered again on Monday` : `Not offered at ${floorPct}% for ${lengthWord(tenor)}`}
+                        {closedToday ? `${sym} can be covered again on Monday` : data.refusal ? `${sym} can't be covered` : `Not offered at ${floorPct}% for ${lengthWord(tenor)}`}
                       </p>
                       <p className="text-[13px] leading-snug text-ink-2">
                         {closedToday ? "Its market trades on weekdays, so cover is sold Monday to Friday and always ends on a trading day." : why(sel)}
@@ -522,6 +573,7 @@ export default function Home() {
               )}
             </div>
           </div>
+          {data.onchain && <OnchainCheck d={data} />}
           {weekdayOnly && (
             <p className="text-xs text-ink-3">
               {data.coin.name} tracks an asset that trades on weekdays, so it gets 7 or 14-day cover, bought on a weekday, and is priced on its own history.
@@ -549,7 +601,7 @@ export default function Home() {
                             −{Math.round(q.floorDrop * 100)}% to −{Math.round(q.limitDrop * 100)}%
                           </td>
                           <td className="text-right">{q.ok ? fmtUsd(q.rate * 1000) : "refused"}</td>
-                          <td className="text-right text-ink-3">{fmtUsd(Math.max(q.textbook.expPayout * 1.3, 0.002) * 1000)}</td>
+                          <td className="text-right text-ink-3">{Number.isFinite(q.textbook.expPayout) ? fmtUsd(Math.max(q.textbook.expPayout * 1.3, 0.002) * 1000) : "–"}</td>
                           <td className="text-right">{pct(q.pAny)}</td>
                         </tr>
                       ))}

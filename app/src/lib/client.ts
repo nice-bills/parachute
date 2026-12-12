@@ -97,3 +97,39 @@ export const fmtPrice = (n: number) =>
 export const pct = (x: number, d = 1) => `${(x * 100).toFixed(d)}%`;
 export const short = (s: string) => `${s.slice(0, 4)}…${s.slice(-4)}`;
 export const explorer = (kind: "tx" | "address", v: string) => `https://explorer.solana.com/${kind}/${v}?cluster=devnet`;
+
+/**
+ * Whole-wallet cover: one transaction per policy (a signed quote is too big to fit two in one),
+ * all on the same blockhash so the wallet can sign them together. Each is tried on devnet first;
+ * the ones Solana would reject come back with a plain reason instead of a transaction.
+ */
+export async function buildChecked(c: Connection, payer: PublicKey, batches: TransactionInstruction[][]) {
+  const { blockhash, lastValidBlockHeight } = await c.getLatestBlockhash("confirmed");
+  return Promise.all(
+    batches.map(async (ixs) => {
+      const tx = new Transaction({ feePayer: payer, blockhash, lastValidBlockHeight }).add(
+        ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 2000 }),
+        ...ixs,
+      );
+      const sim = await c
+        .simulateTransaction(new VersionedTransaction(tx.compileMessage()), { sigVerify: false, commitment: "confirmed" })
+        .catch(() => null);
+      return sim?.value.err ? { tx: null, error: explainFailure(sim.value.logs, sim.value.err) } : { tx, error: null };
+    }),
+  );
+}
+
+/** Send transactions a wallet has already signed, and wait for each. */
+export async function sendSigned(c: Connection, txs: Transaction[]) {
+  return Promise.all(
+    txs.map(async (tx) => {
+      try {
+        const sig = await c.sendRawTransaction(tx.serialize(), { skipPreflight: false, maxRetries: 5 });
+        await confirm(c, sig, 90_000);
+        return { sig, error: null as string | null };
+      } catch (e) {
+        return { sig: null, error: (e as Error).message };
+      }
+    }),
+  );
+}

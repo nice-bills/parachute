@@ -35,7 +35,8 @@ const RETURN_PARAMS = [RET, "nonce", "data", "errorCode", "errorMessage", "phant
 
 type Session = { publicKey: string; session: string; walletKey: string; dappSecret: string };
 // `signed` is the wallet-signed transaction (base58); the page sends it to Solana itself.
-export type ReturnedTx = { wallet: string; signature?: string; signed?: string; error?: string; label?: string; at: number };
+// `signedAll` and `signatures` come back from "Protect all", which signs several at once.
+export type ReturnedTx = { wallet: string; signature?: string; signed?: string; signedAll?: string[]; signatures?: string[]; error?: string; label?: string; at: number };
 
 const store = {
   get<T>(k: string): T | null {
@@ -69,7 +70,7 @@ export function isPlainPhoneBrowser() {
 }
 const isIOS = () => typeof navigator !== "undefined" && (/iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent)));
 
-function returnLink(kind: Kind, what: "connect" | "tx") {
+function returnLink(kind: Kind, what: "connect" | "tx" | "txs") {
   const u = new URL(window.location.href);
   for (const p of RETURN_PARAMS) u.searchParams.delete(p);
   u.searchParams.set(RET, `${kind}-${what}`);
@@ -134,7 +135,7 @@ function handleReturn() {
         store.set(sessionKey(kind), { publicKey: res.public_key, session: res.session, walletKey, dappSecret: pending.dappSecret } satisfies Session);
         localStorage.setItem("walletName", JSON.stringify(CFG[kind].name));
       }
-    } else if (what === "tx") {
+    } else if (what === "tx" || what === "txs") {
       const s = store.get<Session>(sessionKey(kind));
       const label = store.get<string>(txLabelKey(kind)) ?? undefined;
       store.del(txLabelKey(kind));
@@ -143,15 +144,22 @@ function handleReturn() {
       let out: ReturnedTx = { wallet: CFG[kind].name, label, at: Date.now() };
       if (err) out.error = err;
       else if (s && nonce && data) {
-        // signTransaction returns the signed transaction; its first signature is the transaction id.
-        const signed: string = decrypt(data, nonce, sharedSecret(s.walletKey, s.dappSecret)).transaction;
-        out = { ...out, signed, signature: firstSignature(bs58.decode(signed)) };
+        const res = decrypt(data, nonce, sharedSecret(s.walletKey, s.dappSecret));
+        if (what === "txs") {
+          // signAllTransactions returns them in the order they were sent.
+          const all: string[] = res.transactions ?? [];
+          out = { ...out, signedAll: all, signatures: all.map((t) => firstSignature(bs58.decode(t)) ?? "") };
+        } else {
+          // signTransaction returns the signed transaction; its first signature is the transaction id.
+          const signed: string = res.transaction;
+          out = { ...out, signed, signature: firstSignature(bs58.decode(signed)) };
+        }
       }
       else out.error = "The wallet sent nothing back.";
       store.set(RETURNED_TX_KEY, out);
     }
   } catch (e) {
-    if (what === "tx") store.set(RETURNED_TX_KEY, { wallet: CFG[kind].name, error: (e as Error).message, at: Date.now() } satisfies ReturnedTx);
+    if (what === "tx" || what === "txs") store.set(RETURNED_TX_KEY, { wallet: CFG[kind].name, error: (e as Error).message, at: Date.now() } satisfies ReturnedTx);
   } finally {
     cleanUrl();
   }
@@ -246,6 +254,27 @@ class DeeplinkWalletAdapter extends BaseWalletAdapter {
       throw new WalletSendTransactionError((e as Error).message, e);
     }
     return new Promise<string>(() => {});
+  }
+
+  /**
+   * Whole-wallet cover: one trip to the wallet to sign every policy. The wallet brings you back
+   * with all of them signed, and the page sends each one to Solana.
+   */
+  async signAllTransactions<T extends Transaction | VersionedTransaction>(txs: T[]): Promise<T[]> {
+    const s = store.get<Session>(sessionKey(this.kind));
+    if (!s || !this.publicKey) throw new WalletNotConnectedError();
+    const encoded = txs.map((tx) =>
+      bs58.encode(tx instanceof VersionedTransaction ? tx.serialize() : (tx as Transaction).serialize({ requireAllSignatures: false, verifySignatures: false })),
+    );
+    const shared = sharedSecret(s.walletKey, s.dappSecret);
+    const { nonce, payload } = encrypt({ transactions: encoded, session: s.session }, shared);
+    open(this.kind, "signAllTransactions", {
+      dapp_encryption_public_key: bs58.encode(nacl.box.keyPair.fromSecretKey(bs58.decode(s.dappSecret)).publicKey),
+      nonce,
+      redirect_link: returnLink(this.kind, "txs"),
+      payload,
+    });
+    return new Promise<T[]>(() => {});
   }
 }
 

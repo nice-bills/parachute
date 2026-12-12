@@ -197,20 +197,90 @@ export async function topPools(mint: string): Promise<PoolInfo[]> {
   }));
 }
 
-/** Daily or hourly OHLCV for one pool, oldest first. Price is the close in USD. */
+/** Daily or hourly OHLCV for one pool, oldest first. Price is the close in USD of `token`
+ * (the mint we cover), so a pool where it is the quote side reads the right way up. */
 export async function poolOhlcv(
   pool: string,
   timeframe: "day" | "hour",
   limit = 365,
   beforeTs?: number,
+  token?: string,
 ): Promise<PricePoint[]> {
-  const q = `limit=${limit}&currency=usd${beforeTs ? `&before_timestamp=${beforeTs}` : ""}`;
+  const q = `limit=${limit}&currency=usd${beforeTs ? `&before_timestamp=${beforeTs}` : ""}${token ? `&token=${token}` : ""}`;
   const r = await cg<{ data: { attributes: { ohlcv_list: number[][] } } }>(
     `/onchain/networks/solana/pools/${pool}/ohlcv/${timeframe}?${q}`,
   );
   return r.data.attributes.ohlcv_list
     .map((c) => [c[0] * 1000, c[4]] as PricePoint)
+    .filter((p) => p[1] > 0)
     .sort((a, b) => a[0] - b[0]);
+}
+
+export type OnchainPrice = { price: number; marketCap: number | null; volume24h: number; reserveUsd: number; lastTrade: number | null };
+
+/** Price, 24h volume, market cap and liquidity for up to 30 Solana mints in one call. */
+export async function onchainPrices(mints: string[]): Promise<Record<string, OnchainPrice>> {
+  if (!mints.length) return {};
+  type M = Record<string, string | null>;
+  const r = await cg<{
+    data: { attributes: { token_prices: M; market_cap_usd?: M; h24_volume_usd?: M; total_reserve_in_usd?: M; last_trade_timestamp?: M } };
+  }>(
+    `/onchain/simple/networks/solana/token_price/${mints.join(",")}?include_market_cap=true&mcap_fdv_fallback=true&include_24hr_vol=true&include_total_reserve_in_usd=true`,
+    { ttlKey: `onchain-price:${mints.join(",")}:${Math.floor(Date.now() / 60_000)}` },
+  );
+  const a = r.data.attributes;
+  // Keys come back as given, but match case-insensitively to be safe.
+  const pick = (m: M | undefined, k: string) => {
+    if (!m) return null;
+    const hit = Object.keys(m).find((x) => x.toLowerCase() === k.toLowerCase());
+    return hit ? m[hit] : null;
+  };
+  const out: Record<string, OnchainPrice> = {};
+  for (const k of mints) {
+    const price = Number(pick(a.token_prices, k));
+    if (!(price > 0)) continue;
+    const mc = Number(pick(a.market_cap_usd, k));
+    const lt = Number(pick(a.last_trade_timestamp, k));
+    out[k] = {
+      price,
+      marketCap: mc > 0 ? mc : null,
+      volume24h: Number(pick(a.h24_volume_usd, k)) || 0,
+      reserveUsd: Number(pick(a.total_reserve_in_usd, k)) || 0,
+      lastTrade: lt > 0 ? lt * 1000 : null,
+    };
+  }
+  return out;
+}
+
+export type OnchainTokenRow = { mint: string; symbol: string; name: string; image?: string; price: number; volume24h: number; reserveUsd: number; marketCap: number | null };
+
+/** Name, price, volume and liquidity for up to 30 Solana mints in one call. */
+export async function tokensMulti(mints: string[]): Promise<OnchainTokenRow[]> {
+  if (!mints.length) return [];
+  const r = await cg<{
+    data: {
+      attributes: {
+        address: string; name: string; symbol: string; image_url?: string | null; price_usd: string | null;
+        total_reserve_in_usd?: string | null; volume_usd?: { h24?: string | null }; market_cap_usd?: string | null; fdv_usd?: string | null;
+      };
+    }[];
+  }>(`/onchain/networks/solana/tokens/multi/${mints.join(",")}`);
+  return r.data
+    .map((d) => {
+      const a = d.attributes;
+      const mc = Number(a.market_cap_usd ?? a.fdv_usd);
+      return {
+        mint: a.address,
+        symbol: (a.symbol ?? "").toUpperCase(),
+        name: a.name,
+        image: a.image_url && !/missing/.test(a.image_url) ? a.image_url : undefined,
+        price: Number(a.price_usd),
+        volume24h: Number(a.volume_usd?.h24 ?? 0),
+        reserveUsd: Number(a.total_reserve_in_usd ?? 0),
+        marketCap: mc > 0 ? mc : null,
+      };
+    })
+    .filter((t) => t.price > 0);
 }
 
 export type TokenInfo = {

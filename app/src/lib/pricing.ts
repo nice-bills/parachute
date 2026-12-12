@@ -223,6 +223,8 @@ export type QuoteInput = {
   volume24hUsd?: number;
   /** simulated returns for this tenor, shared by every floor of one token */
   sim?: SimReturns;
+  /** a young token is priced on fewer days, leaning on its (youth-scaled) peers */
+  minDays?: number;
 };
 
 export type QuoteOutput = {
@@ -287,8 +289,10 @@ export function quote(inp: QuoteInput): QuoteOutput {
   }
   const k = priors?.k?.[String(tenor)] ?? 12;
   const n = sim.windows;
-  const z = peer && Number.isFinite(peer.expPayout) ? n / (n + k) : 1;
-  const blend = (a: number, b: number | undefined) => (b === undefined || !Number.isFinite(b) ? a : z * a + (1 - z) * b);
+  const z = peer && Number.isFinite(peer.expPayout) ? (n > 0 && Number.isFinite(sim.expPayout) ? n / (n + k) : 0) : 1;
+  // With no windows of its own (a token a few days old), the price is its peers' alone.
+  const blend = (a: number, b: number | undefined) =>
+    b === undefined || !Number.isFinite(b) ? a : !Number.isFinite(a) ? b : z * a + (1 - z) * b;
   const expPayout = blend(sim.expPayout, peer?.expPayout);
   const pAny = blend(sim.pAny, peer?.pAny);
   const pFull = blend(sim.pFull, peer?.pFull);
@@ -296,7 +300,8 @@ export function quote(inp: QuoteInput): QuoteOutput {
   const maxCoverUsd = inp.volume24hUsd ? inp.volume24hUsd * RULES.maxCoverOfVolume : null;
 
   let reason: string | undefined;
-  if (prices.length < RULES.minDays) reason = `Only ${prices.length} days of prices; Parachute needs ${RULES.minDays}.`;
+  const minDays = inp.minDays ?? RULES.minDays;
+  if (prices.length < minDays) reason = `Only ${prices.length} days of prices; Parachute needs ${minDays}.`;
   else if (!Number.isFinite(expPayout)) reason = "Not enough price history to simulate.";
   else if (pFull > RULES.maxPFull)
     reason = `No cover: a ${(pFull * 100).toFixed(1)}% chance of paying the full limit is above the 10% rule.`;
@@ -317,6 +322,76 @@ export function quote(inp: QuoteInput): QuoteOutput {
     maxCoverUsd,
     sample: sim.sample,
   };
+}
+
+// ---------- young tokens ----------
+
+/** Measured by scripts/build-youth.ts: how much more a floor pays in a token's first weeks. */
+export type Youth = {
+  tokens: number;
+  buckets: string[];
+  tenors: Record<string, Record<string, { mult: number; pAnyMult: number; windows: number }>>;
+};
+
+/** Tokens younger than this are priced as young: on hourly history and youth-scaled peers. */
+export const YOUNG_DAYS = 21;
+/** A young token needs at least this many hours of trading. */
+export const YOUNG_MIN_HOURS = 72;
+/** Young tokens get these lengths only: the youth study measured them. */
+export const YOUNG_TENORS = [1, 7];
+
+export function youthBucket(ageDays: number): string {
+  return ageDays < 7 ? "0-7" : ageDays < 14 ? "7-14" : "14-30";
+}
+
+/** Peer priors scaled up for a token of this age: the peer group as it behaved in its first weeks. */
+export function youthPriors(priors: Priors, tier: Tier, ageDays: number, youth: Youth): Priors {
+  const base = priors.tiers[tier];
+  const b = youthBucket(ageDays);
+  const scaled: PeerStats = { ...base, expPayout: { ...base.expPayout }, pAny: { ...base.pAny }, pFull: { ...base.pFull } };
+  for (const key of Object.keys(base.expPayout)) {
+    const y = youth.tenors[key.split(":")[0]]?.[b];
+    if (!y) continue;
+    scaled.expPayout[key] = base.expPayout[key] * y.mult;
+    scaled.pAny[key] = Math.min(1, base.pAny[key] * y.pAnyMult);
+    scaled.pFull[key] = Math.min(1, base.pFull[key] * y.mult);
+  }
+  return { ...priors, tiers: { ...priors.tiers, [tier]: scaled } };
+}
+
+// ---------- underwriting a token CoinGecko knows only onchain ----------
+
+export const ONCHAIN_RULES = {
+  /** below this much in its pools, the settlement price is too easy to push */
+  minLiquidityUsd: 50_000,
+  minVolumeUsd: 50_000,
+  /** above this share held by the 10 largest wallets, a few holders could crash it on purpose */
+  maxTop10Pct: 60,
+  /** cover is also capped at this share of the money in its pools */
+  maxCoverOfLiquidity: 0.01,
+};
+
+export type RiskFacts = {
+  liquidityUsd: number;
+  volume24h: number;
+  top10Pct: number | null;
+  mintAuthority: string | null;
+  freezeAuthority: string | null;
+};
+
+const usd = (n: number) => "$" + Math.round(n).toLocaleString("en-US");
+
+/** Why Parachute won't cover this token at all, or null. Every reason is read from CoinGecko's onchain data. */
+export function onchainRefusal(f: RiskFacts, symbol: string): string | null {
+  if (f.mintAuthority) return `${symbol}'s creator can still mint more of it, so its price could be pushed down on purpose.`;
+  if (f.freezeAuthority) return `${symbol}'s creator can freeze holders' tokens, so it can't be covered.`;
+  if (f.top10Pct !== null && f.top10Pct > ONCHAIN_RULES.maxTop10Pct)
+    return `The 10 largest wallets hold ${Math.round(f.top10Pct)}% of ${symbol}, enough to crash it on purpose.`;
+  if (f.liquidityUsd < ONCHAIN_RULES.minLiquidityUsd)
+    return `Only ${usd(f.liquidityUsd)} sits in ${symbol}'s pools, too little to settle on a fair price.`;
+  if (f.volume24h < ONCHAIN_RULES.minVolumeUsd)
+    return `${symbol} traded only ${usd(f.volume24h)} today, too little to settle on a fair price.`;
+  return null;
 }
 
 // ---------- settlement ----------
