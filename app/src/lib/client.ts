@@ -2,7 +2,7 @@
 // Browser-side helpers: build Parachute transactions for the connected wallet.
 import { Connection, PublicKey, Transaction, TransactionInstruction, ComputeBudgetProgram, VersionedTransaction } from "@solana/web3.js";
 import { getAssociatedTokenAddressSync, createAssociatedTokenAccountIdempotentInstruction } from "@solana/spl-token";
-import { buyPolicyIx, depositIx, withdrawIx, ed25519Ix, sellBackIx, Quote } from "./onchain";
+import { buyPolicyIx, depositIx, withdrawIx, ed25519Ix, sellBackIx, Quote, openLoanIx, repayLoanIx, LoanQuote } from "./onchain";
 
 export type SendFn = (tx: Transaction, c: Connection) => Promise<string>;
 
@@ -99,6 +99,44 @@ export function sellBackIxs(s: SignedSale, usdcMint: PublicKey): TransactionInst
     ed25519Ix(new PublicKey(s.oracle), b64(s.message), b64(s.signature)),
     sellBackIx(owner, new PublicKey(s.policy), ata, BigInt(s.price), BigInt(s.spot), BigInt(s.validUntil)),
   ];
+}
+
+export type SignedLoan = {
+  loan: Record<string, string>;
+  address: string;
+  message: string;
+  signature: string;
+  oracle: string;
+};
+
+/** Borrow: the signature check, a USDC account if the wallet has none, then the loan itself. */
+export function borrowIxs(s: SignedLoan, usdcMint: PublicKey): TransactionInstruction[] {
+  const x = s.loan;
+  const l: LoanQuote = {
+    loanId: BigInt(x.loanId), borrower: new PublicKey(x.borrower), collateralMint: new PublicKey(x.collateralMint),
+    collateralAmount: BigInt(x.collateralAmount), principal: BigInt(x.principal), fee: BigInt(x.fee), strike: BigInt(x.strike),
+    expiry: BigInt(x.expiry), validUntil: BigInt(x.validUntil),
+  };
+  const usdc = getAssociatedTokenAddressSync(usdcMint, l.borrower);
+  return [
+    createAssociatedTokenAccountIdempotentInstruction(l.borrower, usdc, l.borrower, usdcMint),
+    ed25519Ix(new PublicKey(s.oracle), b64(s.message), b64(s.signature)),
+    openLoanIx(l, usdc, getAssociatedTokenAddressSync(l.collateralMint, l.borrower)),
+  ];
+}
+
+/** Pay a loan back and take the tokens home. */
+export function repayIxs(borrower: PublicKey, loanId: bigint, collateralMint: PublicKey, usdcMint: PublicKey): TransactionInstruction[] {
+  const back = getAssociatedTokenAddressSync(collateralMint, borrower);
+  return [
+    createAssociatedTokenAccountIdempotentInstruction(borrower, back, borrower, collateralMint),
+    repayLoanIx(borrower, loanId, getAssociatedTokenAddressSync(usdcMint, borrower), back),
+  ];
+}
+
+/** How many of a token a wallet holds, in whole tokens. */
+export async function tokenBalance(c: Connection, owner: PublicKey, mint: PublicKey) {
+  return c.getTokenAccountBalance(getAssociatedTokenAddressSync(mint, owner), "confirmed").then((r) => Number(r.value.uiAmount ?? 0), () => 0);
 }
 
 export function depositIxs(owner: PublicKey, usdcMint: PublicKey, amount: bigint) {

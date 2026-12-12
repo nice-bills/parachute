@@ -1,6 +1,7 @@
 import { NextResponse, connection as dynamicRequest } from "next/server";
 import bs58 from "bs58";
 import { connection, readConfig } from "@/lib/server/chain";
+import { listLoans, readBook } from "@/lib/server/loans";
 import { PROGRAM_ID, POLICY_DISC, INDEX_DISC, decodePolicy, decodeIndex, u128ToPrice, STATUS } from "@/lib/onchain";
 
 
@@ -10,9 +11,11 @@ export async function GET() {
   try {
     const cfg = await readConfig();
     const vault = await connection.getTokenAccountBalance(cfg.vault);
-    const [pol, idx] = await Promise.all([
+    const [pol, idx, loans, book] = await Promise.all([
       connection.getProgramAccounts(PROGRAM_ID, { filters: [{ memcmp: { offset: 0, bytes: bs58.encode(POLICY_DISC()) } }] }),
       connection.getProgramAccounts(PROGRAM_ID, { filters: [{ memcmp: { offset: 0, bytes: bs58.encode(INDEX_DISC()) } }] }),
+      listLoans().catch(() => []),
+      readBook().catch(() => null),
     ]);
     const policies = pol
       .map(({ pubkey, account }) => {
@@ -39,7 +42,9 @@ export async function GET() {
       const x = decodeIndex(account.data);
       return { mint: x.mint.toBase58(), price: u128ToPrice(x.price), ratesBps: x.ratesBps, pAnyBps: x.pAnyBps, updatedAt: Number(x.updatedAt) };
     });
-    const nav = Number(vault.value.amount) / 1e6;
+    // What the vault is worth: the USDC it holds plus what it has lent out and is owed back.
+    const cash = Number(vault.value.amount) / 1e6;
+    const nav = cash + (book?.lent ?? 0);
     // The last 7 days: premiums on cover sold, payouts on cover that ended.
     const weekAgo = Date.now() / 1000 - 7 * 86_400;
     const week = {
@@ -52,6 +57,9 @@ export async function GET() {
       usdcMint: cfg.usdcMint.toBase58(),
       oracle: cfg.oracle.toBase58(),
       nav,
+      cash,
+      book,
+      loans,
       reserved: Number(cfg.reserved) / 1e6,
       totalShares: Number(cfg.totalShares) / 1e6,
       sharePrice: Number(cfg.totalShares) ? nav / (Number(cfg.totalShares) / 1e6) : 1,

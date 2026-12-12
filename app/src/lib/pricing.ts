@@ -477,3 +477,62 @@ export function sellBackPrice(i: SellBackInput): SellBackOutput {
   if (offer < SELLBACK.minUsd) return { ok: false, reason: "It's worth less than a cent right now." };
   return { ok: true, offer, value, vol, daysLeft, capped, inWindow: false };
 }
+
+// ---------- borrowing with no liquidation ----------
+// Lock tokens, get USDC now, repay the same USDC by a date to get the tokens back. Nothing is
+// sold if the price drops: if the tokens end up worth less than the loan, the borrower can keep
+// the USDC and the vault keeps the tokens. That walk-away right is a put from the break-even
+// price down to zero, so the fee is priced like Parachute cover on the layer from (1 - LTV) to 100%.
+export const LOAN = {
+  ltvs: [30, 40, 50],
+  days: [7, 14, 30],
+  /** the borrower has this long after the due date to repay */
+  graceDays: 1,
+  /** loading over the expected loss, for capital cost and model error */
+  load: 0.3,
+  /** the smallest fee for the walk-away right, as a share of the loan */
+  minRate: 0.002,
+  /** what the vault earns on USDC it lends out, per year */
+  fundingApr: 0.05,
+  /** refuse when the chance the tokens end below the loan is above this */
+  maxPAny: 0.25,
+  minUsd: 5,
+  maxUsd: 10_000,
+};
+
+export type LoanInput = { prices: number[]; collateralUsd: number; ltvPct: number; days: number; maxUsd: number | null };
+export type LoanOutput =
+  | { ok: true; ltvPct: number; days: number; principal: number; fee: number; get: number; pAny: number; expLoss: number; apr: number; breakEven: number }
+  | { ok: false; ltvPct: number; days: number; reason: string };
+
+/** Price one loan. `breakEven` is the price drop (as a share) at which the tokens are worth exactly the loan. */
+export function loanPrice(i: LoanInput, sim?: SimReturns): LoanOutput {
+  const { ltvPct, days } = i;
+  const ltv = ltvPct / 100;
+  if (i.prices.length < RULES.minDays) return { ok: false, ltvPct, days, reason: "Not enough price history to lend against it." };
+  const principal = Math.floor(i.collateralUsd * ltv * 100) / 100;
+  if (principal < LOAN.minUsd) return { ok: false, ltvPct, days, reason: `Loans start at $${LOAN.minUsd}.` };
+  const cap = Math.min(LOAN.maxUsd, i.maxUsd ?? LOAN.maxUsd);
+  if (principal > cap) return { ok: false, ltvPct, days, reason: `Loans against this token are capped at $${Math.floor(cap).toLocaleString()}, set by its trading volume.` };
+  // The borrower can walk away until the grace period ends, so price the right over the whole time.
+  const s = sim ?? simReturns(i.prices, days + LOAN.graceDays);
+  const st = simStats(s, { floorDrop: 1 - ltv, limitDrop: 1 });
+  if (!Number.isFinite(st.expPayout)) return { ok: false, ltvPct, days, reason: "Not enough price history to lend against it." };
+  if (st.pAny > LOAN.maxPAny) return { ok: false, ltvPct, days, reason: `The price fell this far in ${Math.round(st.pAny * 100)}% of past windows. Try borrowing less.` };
+  const expLoss = i.collateralUsd * st.expPayout;
+  const walkAway = Math.max(expLoss * (1 + LOAN.load), principal * LOAN.minRate);
+  const funding = principal * LOAN.fundingApr * (days / 365);
+  const fee = Math.ceil((walkAway + funding) * 100) / 100;
+  if (fee >= principal / 2) return { ok: false, ltvPct, days, reason: "The fee would be too large a share of the loan." };
+  return { ok: true, ltvPct, days, principal, fee, get: principal - fee, pAny: st.pAny, expLoss, apr: (fee / (principal - fee)) * (365 / days), breakEven: 1 - ltv };
+}
+
+/** Every LTV and length for one amount of collateral. */
+export function loanGrid(prices: number[], collateralUsd: number, maxUsd: number | null): LoanOutput[] {
+  const out: LoanOutput[] = [];
+  for (const days of LOAN.days) {
+    const sim = prices.length >= RULES.minDays ? simReturns(prices, days + LOAN.graceDays) : undefined;
+    for (const ltvPct of LOAN.ltvs) out.push(loanPrice({ prices, collateralUsd, ltvPct, days, maxUsd }, sim));
+  }
+  return out;
+}

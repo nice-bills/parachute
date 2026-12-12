@@ -12,9 +12,10 @@ const I = ({ d }: { d: ReactNode }) => (
   </svg>
 );
 
-/** The five main places: in the phone tab bar and the desktop top bar. */
+/** The six main places: in the phone tab bar and the desktop top bar. */
 const TABS: [string, string, ReactNode][] = [
   ["/", "Cover", <I key="c" d={<><path d="M3.5 11a8.5 6.5 0 0 1 17 0Z" /><path d="M4 11l8 9 8-9M12 11v9" /></>} />],
+  ["/borrow", "Borrow", <I key="b" d={<><circle cx="12" cy="12" r="8.5" /><path d="M14.8 9.2c-.5-.8-1.5-1.3-2.8-1.3-1.6 0-2.8.8-2.8 2s1.2 1.7 2.8 2.1 2.8.9 2.8 2.1-1.2 2-2.8 2c-1.3 0-2.4-.5-2.9-1.4M12 6.3v1.6M12 16.1v1.6" /></>} />],
   ["/explore", "Markets", <I key="m" d={<><path d="M5 19V11M10 19V6M15 19v-5M20 19V9" /></>} />],
   ["/wallet", "Wallet", <I key="w" d={<><rect x="3" y="6" width="18" height="13" rx="3" /><path d="M16 12.5h2M3 9.5h18" /></>} />],
   ["/policies", "Covers", <I key="p" d={<><rect x="5" y="3.5" width="14" height="17" rx="2.5" /><path d="M9 8.5h6M9 12h6M9 15.5h3" /></>} />],
@@ -53,7 +54,7 @@ export default function Nav() {
             Parachute
             <span className="ml-0.5 rounded-full bg-sunk px-2 py-0.5 text-[11px] font-semibold tracking-normal text-ink-2">Devnet</span>
           </Link>
-          <nav className="hidden gap-1 rounded-full bg-sunk p-1 text-sm md:flex">
+          <nav className="hidden gap-1 rounded-full bg-sunk p-1 text-sm lg:flex">
             {TABS.map(([href, label]) => (
               <Link
                 key={href}
@@ -117,7 +118,7 @@ export default function Nav() {
       {/* Phones: the tab bar, floating over the bottom of the page. */}
       <nav
         aria-label="Main"
-        className="fixed inset-x-3 bottom-[calc(0.6rem+env(safe-area-inset-bottom))] z-30 flex rounded-full bg-sunk/95 p-1.5 shadow-[0_12px_40px_-8px_rgb(0_0_0/0.8)] backdrop-blur-md md:hidden"
+        className="fixed inset-x-3 bottom-[calc(0.6rem+env(safe-area-inset-bottom))] z-30 flex rounded-full bg-sunk/95 p-1.5 shadow-[0_12px_40px_-8px_rgb(0_0_0/0.8)] backdrop-blur-md lg:hidden"
       >
         {TABS.map(([href, label, icon]) => (
           <Link

@@ -6,8 +6,10 @@ import { connection, readConfig } from "@/lib/server/chain";
 import { oracle, sign } from "@/lib/server/oracle";
 import {
   buyPolicyIx, ed25519Ix, quoteMessage, settleMessage, settlePolicyIx, withdrawIx, publishIndexIx, decodePolicy, saleMessage, sellBackIx, decodeLp, lpPda,
-  priceToU128, Quote, PROGRAM_ID, POLICY_DISC,
+  priceToU128, Quote, PROGRAM_ID, POLICY_DISC, LoanQuote, loanMessage, openLoanIx, repayLoanIx, closeUnpaidLoanIx,
 } from "@/lib/onchain";
+import { listLoans } from "@/lib/server/loans";
+import { TEST_TOKENS } from "@/lib/testTokens";
 import bs58 from "bs58";
 
 // Run real attack transactions against the deployed program as simulations: same
@@ -53,6 +55,20 @@ export async function GET() {
       const msg = saleMessage(x.key, x.p.owner, price, s0, now + 60n);
       const ata = getAssociatedTokenAddressSync(cfg.usdcMint, signer);
       return simulate([signedBy(by, msg), sellBackIx(signer, x.key, ata, sendPrice, s0, now + 60n)], signer);
+    };
+
+    // Loans: an open one someone else took out, to attack.
+    const TBONK = new PublicKey(TEST_TOKENS[0].mint);
+    const adminBonk = getAssociatedTokenAddressSync(TBONK, ADMIN);
+    const openLoan = (await listLoans().catch(() => [])).find((l) => l.status === "Open" && l.borrower !== ADMIN.toBase58() && Date.now() / 1000 < l.expiry);
+    const loanBase = (over: Partial<LoanQuote> = {}): LoanQuote => ({
+      loanId: BigInt(Math.floor(Math.random() * 2 ** 48)), borrower: ADMIN, collateralMint: TBONK, collateralAmount: 100_000_000_000n,
+      principal: 50_000_000n, fee: 200_000n, strike: priceToU128(0.000001), expiry: now + 7n * 86400n, validUntil: now + 60n, ...over,
+    });
+    const borrowSim = (signed: LoanQuote, sent: LoanQuote, by: Keypair | null, signer = ADMIN) => {
+      const ix = openLoanIx(sent, usdc, adminBonk);
+      ix.keys[0] = { pubkey: signer, isSigner: true, isWritable: true };
+      return simulate([signedBy(by, loanMessage(signed)), ix], signer);
     };
 
     const attacks: { name: string; how: string; expect: string; run: () => Promise<{ code: string; logs: string[] }> }[] = [
@@ -148,6 +164,52 @@ export async function GET() {
         how: "Sell back a policy that has already been sold back.",
         expect: soldBack ? "AlreadySettled" : "skipped",
         run: async () => (soldBack ? sale(soldBack, 1_000n, null) : { code: "skipped", logs: ["No sold-back policy yet."] }),
+      },
+      {
+        name: "Borrow more than the signed loan",
+        how: "Take real signed loan terms for $50 and send them asking for $5,000.",
+        expect: "BadSignature",
+        run: () => { const l = loanBase(); return borrowSim(l, { ...l, principal: 5_000_000_000n }, null); },
+      },
+      {
+        name: "Write your own loan terms",
+        how: "Sign a $50 loan with a fee of one cent with your own key instead of Parachute's price signer.",
+        expect: "WrongOracle",
+        run: () => { const l = loanBase({ fee: 10_000n }); return borrowSim(l, l, fake); },
+      },
+      {
+        name: "Borrow on someone else's signed terms",
+        how: "Take loan terms signed for another wallet and send them from your own.",
+        expect: "WrongBuyer",
+        run: () => { const l = loanBase({ borrower: fake.publicKey }); return borrowSim(l, l, null); },
+      },
+      {
+        name: "Borrow on old terms after the price moved",
+        how: "Send loan terms whose 90-second window has passed.",
+        expect: "QuoteExpired",
+        run: () => { const l = loanBase({ validUntil: now - 10n }); return borrowSim(l, l, null); },
+      },
+      {
+        name: "Borrow more than the vault can lend",
+        how: "Even with a real signature, borrow $10 million from a $50,000 vault.",
+        expect: "VaultFull",
+        run: () => { const l = loanBase({ principal: 10_000_000_000_000n, fee: 1_000_000n }); return borrowSim(l, l, null); },
+      },
+      {
+        name: "Pay back someone else's loan to take their tokens",
+        how: "Repay another wallet's open loan from your own wallet, so their tokens come to you.",
+        expect: openLoan ? "WrongBuyer" : "skipped",
+        run: async () =>
+          openLoan
+            ? simulate([repayLoanIx(ADMIN, BigInt(openLoan.loanId), usdc, adminBonk)], ADMIN)
+            : { code: "skipped", logs: ["No open loan to attack right now."] },
+      },
+      {
+        name: "Close a loan early so the vault keeps the tokens",
+        how: "Mark an open loan as unpaid before its due date and grace day are over.",
+        expect: openLoan ? "NotExpired" : "skipped",
+        run: async () =>
+          openLoan ? simulate([closeUnpaidLoanIx(ADMIN, BigInt(openLoan.loanId))], ADMIN) : { code: "skipped", logs: ["No open loan to attack right now."] },
       },
       {
         name: "Publish a fake protection index",

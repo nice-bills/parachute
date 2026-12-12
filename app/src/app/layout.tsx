@@ -25,7 +25,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <Nav />
           <PhoneReturnNotice />
           <main className="flex-1 mx-auto w-full max-w-6xl px-3 pt-3 pb-4 sm:px-5 md:px-8 md:py-10">{children}</main>
-          <footer className="px-6 pt-2 pb-[calc(6.5rem+env(safe-area-inset-bottom))] text-center text-xs text-ink-3 md:py-6">
+          <footer className="px-6 pt-2 pb-[calc(6.5rem+env(safe-area-inset-bottom))] text-center text-xs text-ink-3 lg:py-6">
             Data by{" "}
             <a className="underline hover:text-ink-2" href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">
               CoinGecko API
