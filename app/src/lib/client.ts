@@ -191,3 +191,10 @@ export async function sendSigned(c: Connection, txs: Transaction[]) {
     }),
   );
 }
+
+/** A link that opens Parachute's cover Blink for a token: buy it from the post, on devnet. */
+export const blinkLink = (origin: string, token: string, days: 1 | 7 = 7) =>
+  `https://dial.to/?action=${encodeURIComponent(`solana-action:${origin}/api/actions/cover?token=${encodeURIComponent(token)}&days=${days}`)}&cluster=devnet`;
+
+/** Open X with a post ready to send. The person still presses Post themselves. */
+export const xPostLink = (text: string, url: string) => `https://x.com/intent/post?text=${encodeURIComponent(text)}&url=${encodeURIComponent(url)}`;

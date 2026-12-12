@@ -7,9 +7,10 @@ import { labelNextPhoneTx, TX_FINISHED_EVENT, type TxDone } from "@/lib/deeplink
 import { PublicKey } from "@solana/web3.js";
 import Attribution from "@/components/Attribution";
 import More from "@/components/More";
+import LiveCounter from "@/components/LiveCounter";
 import FloorChart from "@/components/FloorChart";
 import { SlideToConfirm } from "@/components/ui";
-import { buyIxs, sendWith, walletFunds, fmtPrice, fmtUsd, pct, explorer, SignedQuote } from "@/lib/client";
+import { buyIxs, sendWith, walletFunds, fmtPrice, fmtUsd, pct, explorer, blinkLink, xPostLink, SignedQuote } from "@/lib/client";
 import { policyPda } from "@/lib/onchain";
 import { replay } from "@/lib/replay";
 import { walletHoldings, fmtAmount } from "@/lib/holdings";
@@ -323,6 +324,14 @@ export default function Home() {
                           </Link>
                           <a className="text-ink-2 underline" href={done.policy ? explorer("address", done.policy) : explorer("tx", done.sig)} target="_blank" rel="noreferrer">
                             On Solana
+                          </a>
+                          <a
+                            className="text-ink-2 underline"
+                            href={xPostLink(`I put a ${floorPct}% floor under my ${sym} for ${lengthWord(tenor)} with Parachute. Get one on yours:`, blinkLink(location.origin, data.coin.id, tenor === 1 ? 1 : 7))}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            Post on X
                           </a>
                         </div>
                       </div>
@@ -643,6 +652,7 @@ export default function Home() {
             </div>
           </div>
 
+          <LiveCounter />
           {data.onchain && <OnchainCheck d={data} />}
           {weekdayOnly && (
             <p className="px-1 text-xs text-ink-3">

@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { PublicKey } from "@solana/web3.js";
-import { fmtPrice, fmtUsd, short, explorer, pct, sellBackIxs, sendWith, type SignedSale } from "@/lib/client";
+import { fmtPrice, fmtUsd, short, explorer, pct, sellBackIxs, sendWith, blinkLink, xPostLink, type SignedSale } from "@/lib/client";
 import { labelNextPhoneTx } from "@/lib/deeplinkWallet";
 import { PageHead, Pill, Segmented } from "@/components/ui";
 import { useTxFinished } from "@/components/WalletConnect";
@@ -300,14 +300,26 @@ function ShareSheet({ p, name, onClose }: { p: P; name: string; onClose: () => v
       <div className="sheet w-full max-w-sm space-y-3 rounded-[32px] bg-surface p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]" onClick={(e) => e.stopPropagation()}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={src} alt={text} width={1160} height={1300} className="h-auto w-full rounded-[24px] bg-sunk" />
+        <a
+          href={xPostLink(`${text} Put a floor under your ${name} too:`, blinkLink(location.origin, p.mint))}
+          target="_blank"
+          rel="noreferrer"
+          className="btn-accent w-full gap-2"
+        >
+          <svg aria-hidden width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M17.8 3h3.1l-6.8 7.7L22 21h-6.2l-4.9-6.3L5.3 21H2.2l7.3-8.3L2 3h6.3l4.4 5.8L17.8 3Zm-1.1 16.2h1.7L7.4 4.7H5.6l11.1 14.5Z" />
+          </svg>
+          Post on X
+        </a>
         <div className="flex gap-2">
           <button onClick={onClose} className="btn-quiet flex-1">
             Close
           </button>
-          <button onClick={share} disabled={working} className="btn-accent flex-1">
-            {working ? "Getting it…" : "Share"}
+          <button onClick={share} disabled={working} className="btn-quiet flex-1">
+            {working ? "Getting it…" : "Share picture"}
           </button>
         </div>
+        <p className="px-2 text-center text-xs text-ink-3">The post links to a Blink, so people can buy the same cover from X.</p>
         {note && <p className="px-2 text-center text-xs text-ink-2">{note}</p>}
       </div>
     </div>

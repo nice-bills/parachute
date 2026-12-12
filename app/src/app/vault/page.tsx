@@ -7,6 +7,7 @@ import { depositIxs, withdrawIxs, sendWith, walletFunds, fmtUsd, fmtPrice, pct, 
 import Attribution from "@/components/Attribution";
 import More from "@/components/More";
 import { PageHead, Stat } from "@/components/ui";
+import LiveCounter from "@/components/LiveCounter";
 import { useConnectSheet } from "@/components/WalletConnect";
 
 type V = {
@@ -110,6 +111,7 @@ export default function Vault() {
         title="Earn what buyers pay"
         lede="Put test USDC in the vault. Every premium goes in, every payout comes out, and you own your share of both."
       />
+      <LiveCounter />
 
       <div className="grid gap-5 md:grid-cols-[1.35fr_1fr]">
         <section className="card space-y-5">
