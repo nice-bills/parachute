@@ -1,8 +1,8 @@
 "use client";
 // Browser-side helpers: build Parachute transactions for the connected wallet.
 import { Connection, PublicKey, Transaction, TransactionInstruction, ComputeBudgetProgram, VersionedTransaction } from "@solana/web3.js";
-import { getAssociatedTokenAddressSync, createAssociatedTokenAccountIdempotentInstruction } from "@solana/spl-token";
-import { buyPolicyIx, depositIx, withdrawIx, ed25519Ix, sellBackIx, Quote, openLoanIx, repayLoanIx, LoanQuote } from "./onchain";
+import { getAssociatedTokenAddressSync, createAssociatedTokenAccountIdempotentInstruction, createTransferCheckedInstruction, createRevokeInstruction, TOKEN_2022_PROGRAM_ID } from "@solana/spl-token";
+import { buyPolicyIx, depositIx, withdrawIx, ed25519Ix, sellBackIx, Quote, openLoanIx, repayLoanIx, LoanQuote, tokenizePolicyIx, listCoverIx, buyCoverIx, cancelListingIx, coverMintPda, coverAta } from "./onchain";
 
 export type SendFn = (tx: Transaction, c: Connection) => Promise<string>;
 
@@ -90,14 +90,16 @@ export type SignedSale = {
   message: string;
   signature: string;
   oracle: string;
+  holderAccount?: string;
 };
 
 export function sellBackIxs(s: SignedSale, usdcMint: PublicKey): TransactionInstruction[] {
   const owner = new PublicKey(s.owner);
   const ata = getAssociatedTokenAddressSync(usdcMint, owner);
   return [
+    createAssociatedTokenAccountIdempotentInstruction(owner, ata, owner, usdcMint),
     ed25519Ix(new PublicKey(s.oracle), b64(s.message), b64(s.signature)),
-    sellBackIx(owner, new PublicKey(s.policy), ata, BigInt(s.price), BigInt(s.spot), BigInt(s.validUntil)),
+    sellBackIx(owner, new PublicKey(s.policy), ata, BigInt(s.price), BigInt(s.spot), BigInt(s.validUntil), s.holderAccount ? new PublicKey(s.holderAccount) : undefined),
   ];
 }
 
@@ -205,4 +207,40 @@ export async function sendPrebuilt(c: Connection, b64tx: string, send: (tx: Vers
   const sim = await c.simulateTransaction(tx, { sigVerify: false, commitment: "confirmed" }).catch(() => null);
   if (sim?.value.err) throw new Error(explainFailure(sim.value.logs, sim.value.err));
   return confirm(c, await send(tx, c));
+}
+
+// ---- Tradable cover ----
+
+/** Make an open cover into one token. Whoever holds it owns the cover from then on. */
+export const tokenizeIxs = (owner: PublicKey, policy: PublicKey) => [tokenizePolicyIx(owner, policy)];
+
+/** Send a cover token to another wallet, which then owns the cover. */
+export function sendCoverIxs(from: PublicKey, to: PublicKey, policy: PublicKey) {
+  const mint = coverMintPda(policy);
+  const toAta = coverAta(mint, to);
+  return [
+    createAssociatedTokenAccountIdempotentInstruction(from, toAta, to, mint, TOKEN_2022_PROGRAM_ID),
+    createTransferCheckedInstruction(coverAta(mint, from), mint, toAta, from, 1n, 0, [], TOKEN_2022_PROGRAM_ID),
+  ];
+}
+
+/** Offer a cover token for sale at a price in USDC. */
+export const listIxs = (seller: PublicKey, policy: PublicKey, priceUsd: number) => [
+  listCoverIx(seller, policy, BigInt(Math.round(priceUsd * 1e6))),
+];
+
+/** Buy a cover token someone listed: USDC to them, the token to you, in one step. */
+export function buyListedIxs(buyer: PublicKey, l: { seller: string; policy: string; price: number }, usdcMint: PublicKey) {
+  const seller = new PublicKey(l.seller);
+  const policy = new PublicKey(l.policy);
+  return [
+    createAssociatedTokenAccountIdempotentInstruction(buyer, getAssociatedTokenAddressSync(usdcMint, seller, true), seller, usdcMint),
+    buyCoverIx(buyer, { seller, policy, coverMint: coverMintPda(policy) }, BigInt(Math.round(l.price * 1e6)), usdcMint),
+  ];
+}
+
+/** Take a cover token off sale, and remove the listing's right to move it. */
+export function cancelListIxs(seller: PublicKey, policy: PublicKey) {
+  const mint = coverMintPda(policy);
+  return [cancelListingIx(seller, mint), createRevokeInstruction(coverAta(mint, seller), seller, [], TOKEN_2022_PROGRAM_ID)];
 }

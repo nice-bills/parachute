@@ -5,6 +5,7 @@ import { oracle, sign } from "./oracle";
 import { coinByMint, rangePrices } from "../coingecko";
 import { twap, settleWindowMs, Tenor } from "../pricing";
 import { onchainAvailable, onchainSettlePrice } from "./anyToken";
+import { holderOf } from "./covers";
 import { decodePolicy, ed25519Ix, priceToU128, settleMessage, settlePolicyIx, u128ToPrice } from "../onchain";
 
 // Settle an expired policy. The price is the time-weighted average of CoinGecko
@@ -42,11 +43,13 @@ export async function settlePolicy(key: PublicKey) {
 
   const msg = settleMessage(key, p.coveredMint, price, p.expiry);
   const mint = await usdcMint();
-  const ownerUsdc = getAssociatedTokenAddressSync(mint, p.owner);
+  // A cover made into a token pays whoever holds the token at the end.
+  const h = await holderOf(key, p.owner, true);
+  const ownerUsdc = getAssociatedTokenAddressSync(mint, h.holder, true);
   const sig = await sendAsOracle([
-    createAssociatedTokenAccountIdempotentInstruction(oracle().publicKey, ownerUsdc, p.owner, mint),
+    createAssociatedTokenAccountIdempotentInstruction(oracle().publicKey, ownerUsdc, h.holder, mint),
     ed25519Ix(oracle().publicKey, msg, sign(msg)),
-    settlePolicyIx(oracle().publicKey, key, ownerUsdc, price),
+    settlePolicyIx(oracle().publicKey, key, ownerUsdc, price, h.holderAccount),
   ]);
   return {
     signature: sig,

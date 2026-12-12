@@ -1,13 +1,15 @@
 import { NextResponse, connection as dynamicRequest } from "next/server";
 import nacl from "tweetnacl";
 import { Keypair, PublicKey, Transaction, TransactionInstruction, VersionedTransaction } from "@solana/web3.js";
-import { getAssociatedTokenAddressSync } from "@solana/spl-token";
+import { getAssociatedTokenAddressSync, createAssociatedTokenAccountIdempotentInstruction, createTransferCheckedInstruction, TOKEN_2022_PROGRAM_ID } from "@solana/spl-token";
 import { connection, readConfig } from "@/lib/server/chain";
 import { oracle, sign } from "@/lib/server/oracle";
 import {
   buyPolicyIx, ed25519Ix, quoteMessage, settleMessage, settlePolicyIx, withdrawIx, publishIndexIx, decodePolicy, saleMessage, sellBackIx, decodeLp, lpPda,
   priceToU128, Quote, PROGRAM_ID, POLICY_DISC, LoanQuote, loanMessage, openLoanIx, repayLoanIx, closeUnpaidLoanIx,
+  coverMintPda, coverAta, tokenizePolicyIx, buyCoverIx, cancelListingIx,
 } from "@/lib/onchain";
+import { holderOf, listListings } from "@/lib/server/covers";
 import { listLoans } from "@/lib/server/loans";
 import { TEST_TOKENS } from "@/lib/testTokens";
 import bs58 from "bs58";
@@ -23,7 +25,11 @@ async function simulate(ixs: TransactionInstruction[], payer: PublicKey) {
   const tx = new Transaction({ feePayer: payer, recentBlockhash: blockhash }).add(...ixs);
   const r = await connection.simulateTransaction(new VersionedTransaction(tx.compileMessage()), { sigVerify: false, replaceRecentBlockhash: true });
   const logs = r.value.logs ?? [];
-  const code = logs.map((l) => /Error Code: (\w+)/.exec(l)?.[1]).find(Boolean) ?? (r.value.err ? JSON.stringify(r.value.err) : "accepted");
+  const named =
+    logs.map((l) => /Error Code: (\w+)/.exec(l)?.[1]).find(Boolean) ??
+    (logs.some((l) => /insufficient funds/i.test(l)) ? "InsufficientFunds" : undefined) ??
+    (logs.some((l) => /already in use/i.test(l)) ? "AlreadyInUse" : undefined);
+  const code = named ?? (r.value.err ? JSON.stringify(r.value.err) : "accepted");
   return { code, logs: logs.slice(-6) };
 }
 
@@ -49,7 +55,20 @@ export async function GET() {
     const open = all.find((x) => x.p.status === 0 && Number(x.p.expiry) * 1000 > Date.now());
     const ended = all.find((x) => x.p.status === 0 && Number(x.p.expiry) * 1000 <= Date.now()) ?? open;
     // Sell-back attacks need an open policy someone else owns, and one already sold back.
-    const othersOpen = all.find((x) => x.p.status === 0 && Number(x.p.expiry) * 1000 > Date.now() + 3600_000 && !x.p.owner.equals(ADMIN));
+    const isToken = (x: { key: PublicKey; p: { owner: PublicKey } }) => x.p.owner.equals(coverMintPda(x.key));
+    const othersOpen = all.find((x) => x.p.status === 0 && Number(x.p.expiry) * 1000 > Date.now() + 3600_000 && !x.p.owner.equals(ADMIN) && !isToken(x));
+    // Tradable cover: open covers made into tokens, who holds them, and what is for sale.
+    const tokens = [];
+    for (const x of all.filter((x) => x.p.status === 0 && isToken(x))) {
+      const h = await holderOf(x.key, x.p.owner).catch(() => null);
+      if (h) tokens.push({ ...x, h });
+    }
+    const liveTokens = tokens.filter((t) => Number(t.p.expiry) * 1000 > Date.now());
+    const adminTok = liveTokens.find((t) => t.h.holder.equals(ADMIN));
+    const otherTok = liveTokens.find((t) => !t.h.holder.equals(ADMIN));
+    const endedTok = tokens.find((t) => Number(t.p.expiry) * 1000 <= Date.now());
+    const listing = (await listListings().catch(() => [])).find((l) => l.live && l.seller !== ADMIN.toBase58());
+    const skip = (why: string) => Promise.resolve({ code: "skipped", logs: [why] });
     const soldBack = all.find((x) => x.p.status === 3);
     const sale = (x: { key: PublicKey; p: { owner: PublicKey } }, price: bigint, by: Keypair | null, sendPrice = price, signer = x.p.owner) => {
       const msg = saleMessage(x.key, x.p.owner, price, s0, now + 60n);
@@ -210,6 +229,88 @@ export async function GET() {
         expect: openLoan ? "NotExpired" : "skipped",
         run: async () =>
           openLoan ? simulate([closeUnpaidLoanIx(ADMIN, BigInt(openLoan.loanId))], ADMIN) : { code: "skipped", logs: ["No open loan to attack right now."] },
+      },
+      {
+        name: "Make someone else's cover into a token",
+        how: "Turn another wallet's open cover into a token minted to you, so the payout follows you.",
+        expect: othersOpen ? "WrongBuyer" : "skipped",
+        run: () => (othersOpen ? simulate([tokenizePolicyIx(ADMIN, othersOpen.key)], ADMIN) : skip("No open cover to attack right now.")),
+      },
+      {
+        name: "Make a second token for the same cover",
+        how: "Mint another token for a cover that is already a token, so two people could claim it.",
+        expect: otherTok ? "AlreadyInUse" : "skipped",
+        run: () => (otherTok ? simulate([tokenizePolicyIx(otherTok.h.holder, otherTok.key)], otherTok.h.holder) : skip("No cover token to attack right now.")),
+      },
+      {
+        name: "Sell back a cover token you don't hold",
+        how: "With a real signed buyback price, sell back a cover token that sits in another wallet.",
+        expect: otherTok ? "WrongBuyer" : "skipped",
+        run: () => {
+          if (!otherTok) return skip("No cover token to attack right now.");
+          const msg = saleMessage(otherTok.key, otherTok.p.owner, 1_000n, s0, now + 60n);
+          return simulate([signedBy(null, msg), sellBackIx(ADMIN, otherTok.key, usdc, 1_000n, s0, now + 60n, otherTok.h.holderAccount)], ADMIN);
+        },
+      },
+      {
+        name: "Show a different cover's token as proof",
+        how: "Hold the token for one cover and use it to sell back a different, bigger cover.",
+        expect: adminTok && otherTok ? "WrongMint" : "skipped",
+        run: () => {
+          if (!adminTok || !otherTok) return skip("Needs two cover tokens in different wallets.");
+          const msg = saleMessage(otherTok.key, otherTok.p.owner, 1_000n, s0, now + 60n);
+          return simulate([signedBy(null, msg), sellBackIx(ADMIN, otherTok.key, usdc, 1_000n, s0, now + 60n, adminTok.h.holderAccount)], ADMIN);
+        },
+      },
+      {
+        name: "Buy a cover token for less than its price",
+        how: "Send a buy for a listed cover token with a price one cent under what the seller asked.",
+        expect: listing ? "BadParam" : "skipped",
+        run: () => {
+          if (!listing) return skip("No cover token on sale right now.");
+          const l = { seller: new PublicKey(listing.seller), policy: new PublicKey(listing.policy), coverMint: new PublicKey(listing.coverMint) };
+          return simulate([buyCoverIx(ADMIN, l, BigInt(Math.round(listing.price * 1e6)) - 10_000n, cfg.usdcMint)], ADMIN);
+        },
+      },
+      {
+        name: "Take someone else's cover token off sale",
+        how: "Close another seller's listing from your own wallet.",
+        expect: listing ? "ConstraintSeeds" : "skipped",
+        run: () => {
+          if (!listing) return skip("No cover token on sale right now.");
+          const ix = cancelListingIx(ADMIN, new PublicKey(listing.coverMint));
+          ix.keys[1].pubkey = new PublicKey(listing.address);
+          return simulate([ix], ADMIN);
+        },
+      },
+      {
+        name: "Sell a cover token, then move it before the buyer pays",
+        how: "List a cover token, send it to another wallet, and let a buyer's payment go through anyway.",
+        expect: listing ? "InsufficientFunds" : "skipped",
+        run: () => {
+          if (!listing) return skip("No cover token on sale right now.");
+          const seller = new PublicKey(listing.seller);
+          const policy = new PublicKey(listing.policy);
+          const l = { seller, policy, coverMint: new PublicKey(listing.coverMint) };
+          const mint = coverMintPda(policy);
+          const away = coverAta(mint, fake.publicKey);
+          const move = [
+            createAssociatedTokenAccountIdempotentInstruction(ADMIN, away, fake.publicKey, mint, TOKEN_2022_PROGRAM_ID),
+            createTransferCheckedInstruction(coverAta(mint, seller), mint, away, seller, 1n, 0, [], TOKEN_2022_PROGRAM_ID),
+          ];
+          return simulate([...move, buyCoverIx(ADMIN, l, BigInt(Math.round(listing.price * 1e6)), cfg.usdcMint)], ADMIN);
+        },
+      },
+      {
+        name: "Settle a cover token to someone who doesn't hold it",
+        how: "When a cover token ends, send the payout to your own wallet instead of the holder's.",
+        expect: endedTok ? "WrongBuyer" : "skipped",
+        run: () => {
+          if (!endedTok) return skip("No ended cover token right now; this runs once one ends.");
+          const msg = settleMessage(endedTok.key, endedTok.p.coveredMint, 1n, endedTok.p.expiry);
+          const holder = endedTok.h.holder.equals(ADMIN) ? fake.publicKey : ADMIN;
+          return simulate([signedBy(null, msg), settlePolicyIx(ADMIN, endedTok.key, getAssociatedTokenAddressSync(cfg.usdcMint, holder, true), 1n, endedTok.h.holderAccount)], ADMIN);
+        },
       },
       {
         name: "Publish a fake protection index",

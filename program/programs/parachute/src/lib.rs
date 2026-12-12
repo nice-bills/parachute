@@ -17,6 +17,12 @@ use anchor_lang::solana_program::sysvar::instructions as ix_sysvar;
 /// The native Ed25519 signature-verify program.
 pub const ED25519_PROGRAM_ID: Pubkey = pubkey!("Ed25519SigVerify111111111111111111111111111");
 use anchor_spl::token::{self, Mint, Token, TokenAccount, Transfer};
+use anchor_lang::system_program;
+use anchor_spl::associated_token::AssociatedToken;
+use anchor_spl::token_2022::{self, spl_token_2022, Token2022};
+use anchor_spl::token_interface::{
+    token_metadata_initialize, Mint as IMint, TokenAccount as ITokenAccount, TokenMetadataInitialize,
+};
 
 declare_id!("4YkSwpGscvPzYvd7ghuKXaEc6tqg7K9y8MKfX5sKtSNP");
 
@@ -34,6 +40,8 @@ pub const QUOTE_LEN: usize = 176;
 pub const SETTLE_LEN: usize = 104;
 /// A sell-back message is 16 + 32 + 32 + 8 + 16 + 8 = 112 bytes.
 pub const SALE_LEN: usize = 112;
+/// Where a cover token's name, picture and terms are served from.
+pub const COVER_URI: &str = "https://parachute-4h2v.onrender.com/api/cover/";
 
 #[program]
 pub mod parachute {
@@ -206,6 +214,15 @@ pub mod parachute {
         let p = &ctx.accounts.policy;
         require!(p.status == PolicyStatus::Open as u8, ParachuteError::AlreadySettled);
         require!(now >= p.expiry, ParachuteError::NotExpired);
+        // The payout goes to the cover's owner: the buyer, or, once the cover is a token,
+        // whoever holds that one token now.
+        let pay_to = ctx.accounts.owner_usdc.owner;
+        if p.owner == cover_mint_of(&p.key()) {
+            let holder = ctx.remaining_accounts.first().ok_or(error!(ParachuteError::WrongBuyer))?;
+            require_keys_eq!(holder_of(holder, &p.owner)?, pay_to, ParachuteError::WrongBuyer);
+        } else {
+            require_keys_eq!(pay_to, p.owner, ParachuteError::WrongBuyer);
+        }
         let msg = settle_bytes(&p.key(), &p.covered_mint, settle_price, p.expiry);
         verify_ed25519_prev(&ctx.accounts.ix_sysvar, &ctx.accounts.config.oracle, &msg)?;
 
@@ -247,7 +264,12 @@ pub mod parachute {
         let now = Clock::get()?.unix_timestamp;
         let p = &ctx.accounts.policy;
         require!(p.status == PolicyStatus::Open as u8, ParachuteError::AlreadySettled);
-        require!(p.owner == ctx.accounts.owner.key(), ParachuteError::WrongBuyer);
+        if p.owner != ctx.accounts.owner.key() {
+            // A tokenized cover: the seller must hold its one token.
+            require_keys_eq!(p.owner, cover_mint_of(&p.key()), ParachuteError::WrongBuyer);
+            let holder = ctx.remaining_accounts.first().ok_or(error!(ParachuteError::WrongBuyer))?;
+            require_keys_eq!(holder_of(holder, &p.owner)?, ctx.accounts.owner.key(), ParachuteError::WrongBuyer);
+        }
         require!(now < p.expiry, ParachuteError::PolicyEnded);
         require!(now <= valid_until, ParachuteError::QuoteExpired);
         let msg = sale_bytes(&p.key(), &p.owner, price, spot, valid_until);
@@ -278,7 +300,7 @@ pub mod parachute {
         p.status = PolicyStatus::SoldBack as u8;
         p.settle_price = spot;
         p.payout = price;
-        emit!(PolicySoldBack { policy: p.key(), owner: p.owner, price, spot });
+        emit!(PolicySoldBack { policy: p.key(), owner: ctx.accounts.owner.key(), price, spot });
         Ok(())
     }
 
@@ -420,6 +442,156 @@ pub mod parachute {
         let loan = &mut ctx.accounts.loan;
         loan.status = LoanStatus::Kept as u8;
         emit!(LoanClosed { loan: loan.key(), repaid: false });
+        Ok(())
+    }
+
+    /// Turn an open cover into a token. Whoever holds that one token owns the cover from
+    /// then on: they get any payout and can sell it back, and they can send or sell the
+    /// token like any other. The program gives up the right to mint more, so there is one.
+    pub fn tokenize_policy(ctx: Context<TokenizePolicy>) -> Result<()> {
+        let now = Clock::get()?.unix_timestamp;
+        let p = &ctx.accounts.policy;
+        require!(p.status == PolicyStatus::Open as u8, ParachuteError::AlreadySettled);
+        require!(p.owner == ctx.accounts.owner.key(), ParachuteError::WrongBuyer);
+        require!(now < p.expiry, ParachuteError::PolicyEnded);
+        let policy_key = p.key();
+        let name = format!("Parachute cover #{}", p.policy_id % 1_000_000);
+        let symbol = String::from("COVER");
+        let uri = format!("{}{}", COVER_URI, policy_key);
+
+        // Pay rent for the name and link the token program adds to the mint.
+        let mint_ai = ctx.accounts.cover_mint.to_account_info();
+        let extra = 4 + 32 + 32 + (4 + name.len()) + (4 + symbol.len()) + (4 + uri.len()) + 4;
+        let need = Rent::get()?.minimum_balance(mint_ai.data_len() + extra);
+        let have = mint_ai.lamports();
+        if need > have {
+            system_program::transfer(
+                CpiContext::new(
+                    ctx.accounts.system_program.to_account_info(),
+                    system_program::Transfer { from: ctx.accounts.owner.to_account_info(), to: mint_ai.clone() },
+                ),
+                need - have,
+            )?;
+        }
+        let bump = ctx.accounts.config.bump;
+        let seeds: &[&[u8]] = &[b"config", &[bump]];
+        let t22 = ctx.accounts.token_2022.to_account_info();
+        let cfg = ctx.accounts.config.to_account_info();
+        token_metadata_initialize(
+            CpiContext::new_with_signer(
+                t22.clone(),
+                TokenMetadataInitialize {
+                    program_id: t22.clone(),
+                    metadata: mint_ai.clone(),
+                    update_authority: cfg.clone(),
+                    mint_authority: cfg.clone(),
+                    mint: mint_ai.clone(),
+                },
+                &[seeds],
+            ),
+            name,
+            symbol,
+            uri,
+        )?;
+        token_2022::mint_to(
+            CpiContext::new_with_signer(
+                t22.clone(),
+                token_2022::MintTo { mint: mint_ai.clone(), to: ctx.accounts.owner_cover.to_account_info(), authority: cfg.clone() },
+                &[seeds],
+            ),
+            1,
+        )?;
+        token_2022::set_authority(
+            CpiContext::new_with_signer(
+                t22,
+                token_2022::SetAuthority { current_authority: cfg, account_or_mint: mint_ai },
+                &[seeds],
+            ),
+            spl_token_2022::instruction::AuthorityType::MintTokens,
+            None,
+        )?;
+        let mint = ctx.accounts.cover_mint.key();
+        ctx.accounts.policy.owner = mint;
+        emit!(PolicyTokenized { policy: policy_key, mint, holder: ctx.accounts.owner.key() });
+        Ok(())
+    }
+
+    /// Offer a cover token for sale at a USDC price. The token stays in the seller's wallet;
+    /// the listing may move that one token, and only to a buyer who pays the price.
+    pub fn list_cover(ctx: Context<ListCover>, price: u64) -> Result<()> {
+        let now = Clock::get()?.unix_timestamp;
+        let p = &ctx.accounts.policy;
+        require!(price > 0, ParachuteError::BadParam);
+        require!(p.status == PolicyStatus::Open as u8, ParachuteError::AlreadySettled);
+        require!(now < p.expiry, ParachuteError::PolicyEnded);
+        require!(ctx.accounts.seller_cover.amount == 1, ParachuteError::WrongBuyer);
+        token_2022::approve(
+            CpiContext::new(
+                ctx.accounts.token_2022.to_account_info(),
+                token_2022::Approve {
+                    to: ctx.accounts.seller_cover.to_account_info(),
+                    delegate: ctx.accounts.listing.to_account_info(),
+                    authority: ctx.accounts.seller.to_account_info(),
+                },
+            ),
+            1,
+        )?;
+        let l = &mut ctx.accounts.listing;
+        l.seller = ctx.accounts.seller.key();
+        l.policy = p.key();
+        l.cover_mint = ctx.accounts.cover_mint.key();
+        l.price = price;
+        l.listed_at = now;
+        l.bump = ctx.bumps.listing;
+        emit!(CoverListed { policy: l.policy, seller: l.seller, price });
+        Ok(())
+    }
+
+    /// Buy a listed cover token: the buyer's USDC goes to the seller and the token to the
+    /// buyer, in one step, while the cover is still open. `max_price` guards the buyer.
+    pub fn buy_cover(ctx: Context<BuyCover>, max_price: u64) -> Result<()> {
+        let now = Clock::get()?.unix_timestamp;
+        let l = &ctx.accounts.listing;
+        let p = &ctx.accounts.policy;
+        require!(l.price <= max_price, ParachuteError::BadParam);
+        require!(p.status == PolicyStatus::Open as u8, ParachuteError::AlreadySettled);
+        require!(now < p.expiry, ParachuteError::PolicyEnded);
+        let price = l.price;
+        token::transfer(
+            CpiContext::new(
+                ctx.accounts.token_program.to_account_info(),
+                Transfer {
+                    from: ctx.accounts.buyer_usdc.to_account_info(),
+                    to: ctx.accounts.seller_usdc.to_account_info(),
+                    authority: ctx.accounts.buyer.to_account_info(),
+                },
+            ),
+            price,
+        )?;
+        let mint = l.cover_mint;
+        let seller = l.seller;
+        let bump = l.bump;
+        let seeds: &[&[u8]] = &[b"listing", mint.as_ref(), seller.as_ref(), &[bump]];
+        token_2022::transfer_checked(
+            CpiContext::new_with_signer(
+                ctx.accounts.token_2022.to_account_info(),
+                token_2022::TransferChecked {
+                    from: ctx.accounts.seller_cover.to_account_info(),
+                    mint: ctx.accounts.cover_mint.to_account_info(),
+                    to: ctx.accounts.buyer_cover.to_account_info(),
+                    authority: ctx.accounts.listing.to_account_info(),
+                },
+                &[seeds],
+            ),
+            1,
+            0,
+        )?;
+        emit!(CoverBought { policy: p.key(), seller, buyer: ctx.accounts.buyer.key(), price });
+        Ok(())
+    }
+
+    /// Take a cover token off sale. Only the seller can, and the rent comes back to them.
+    pub fn cancel_listing(_ctx: Context<CancelListing>) -> Result<()> {
         Ok(())
     }
 
@@ -581,6 +753,22 @@ pub fn sale_bytes(policy: &Pubkey, owner: &Pubkey, price: u64, spot: u128, valid
     v.extend_from_slice(&spot.to_le_bytes());
     v.extend_from_slice(&valid_until.to_le_bytes());
     v
+}
+
+/// The address of a policy's cover token, if it has been made into one.
+pub fn cover_mint_of(policy: &Pubkey) -> Pubkey {
+    Pubkey::find_program_address(&[b"cover", policy.as_ref()], &crate::ID).0
+}
+
+/// The wallet that holds a cover token, read from a Token-2022 account that must hold it.
+fn holder_of(ai: &AccountInfo, mint: &Pubkey) -> Result<Pubkey> {
+    require_keys_eq!(*ai.owner, spl_token_2022::ID, ParachuteError::WrongMint);
+    let data = ai.try_borrow_data()?;
+    let st = spl_token_2022::extension::StateWithExtensions::<spl_token_2022::state::Account>::unpack(&data)
+        .map_err(|_| error!(ParachuteError::WrongMint))?;
+    require_keys_eq!(st.base.mint, *mint, ParachuteError::WrongMint);
+    require!(st.base.amount == 1, ParachuteError::WrongBuyer);
+    Ok(st.base.owner)
 }
 
 /// Check that the instruction right before this one is a native Ed25519 verify of
@@ -755,7 +943,8 @@ pub struct SettlePolicy<'info> {
     pub vault: Account<'info, TokenAccount>,
     #[account(mut, seeds = [b"policy", policy.policy_id.to_le_bytes().as_ref()], bump = policy.bump)]
     pub policy: Account<'info, Policy>,
-    #[account(mut, token::mint = config.usdc_mint, token::authority = policy.owner)]
+    /// Checked in the handler: owned by the buyer, or by the cover token's holder.
+    #[account(mut, token::mint = config.usdc_mint)]
     pub owner_usdc: Account<'info, TokenAccount>,
     /// CHECK: the instructions sysvar, checked by address.
     #[account(address = ix_sysvar::ID)]
@@ -778,6 +967,110 @@ pub struct SellBack<'info> {
     #[account(address = ix_sysvar::ID)]
     pub ix_sysvar: UncheckedAccount<'info>,
     pub token_program: Program<'info, Token>,
+}
+
+#[derive(Accounts)]
+pub struct TokenizePolicy<'info> {
+    #[account(mut)]
+    pub owner: Signer<'info>,
+    #[account(seeds = [b"config"], bump = config.bump)]
+    pub config: Account<'info, Config>,
+    #[account(mut, seeds = [b"policy", policy.policy_id.to_le_bytes().as_ref()], bump = policy.bump)]
+    pub policy: Account<'info, Policy>,
+    #[account(
+        init, payer = owner, seeds = [b"cover", policy.key().as_ref()], bump,
+        mint::decimals = 0, mint::authority = config, mint::token_program = token_2022,
+        extensions::metadata_pointer::authority = config,
+        extensions::metadata_pointer::metadata_address = cover_mint,
+    )]
+    pub cover_mint: Box<InterfaceAccount<'info, IMint>>,
+    #[account(
+        init, payer = owner,
+        associated_token::mint = cover_mint, associated_token::authority = owner,
+        associated_token::token_program = token_2022,
+    )]
+    pub owner_cover: Box<InterfaceAccount<'info, ITokenAccount>>,
+    pub token_2022: Program<'info, Token2022>,
+    pub associated_token_program: Program<'info, AssociatedToken>,
+    pub system_program: Program<'info, System>,
+}
+
+#[account]
+#[derive(InitSpace)]
+pub struct Listing {
+    pub seller: Pubkey,
+    pub policy: Pubkey,
+    pub cover_mint: Pubkey,
+    pub price: u64,
+    pub listed_at: i64,
+    pub bump: u8,
+}
+
+#[derive(Accounts)]
+pub struct ListCover<'info> {
+    #[account(mut)]
+    pub seller: Signer<'info>,
+    #[account(seeds = [b"policy", policy.policy_id.to_le_bytes().as_ref()], bump = policy.bump)]
+    pub policy: Account<'info, Policy>,
+    /// Only a tokenized policy's owner is a mint, so this is its cover token.
+    #[account(address = policy.owner @ ParachuteError::WrongMint, mint::token_program = token_2022)]
+    pub cover_mint: Box<InterfaceAccount<'info, IMint>>,
+    #[account(mut, token::mint = cover_mint, token::authority = seller, token::token_program = token_2022)]
+    pub seller_cover: Box<InterfaceAccount<'info, ITokenAccount>>,
+    #[account(
+        init, payer = seller, space = 8 + Listing::INIT_SPACE,
+        seeds = [b"listing", cover_mint.key().as_ref(), seller.key().as_ref()], bump
+    )]
+    pub listing: Account<'info, Listing>,
+    pub token_2022: Program<'info, Token2022>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct BuyCover<'info> {
+    #[account(mut)]
+    pub buyer: Signer<'info>,
+    #[account(seeds = [b"config"], bump = config.bump)]
+    pub config: Account<'info, Config>,
+    #[account(address = listing.policy @ ParachuteError::BadParam)]
+    pub policy: Box<Account<'info, Policy>>,
+    #[account(
+        mut, close = seller,
+        seeds = [b"listing", listing.cover_mint.as_ref(), listing.seller.as_ref()], bump = listing.bump
+    )]
+    pub listing: Box<Account<'info, Listing>>,
+    /// CHECK: the seller named in the listing; gets the listing's rent back.
+    #[account(mut, address = listing.seller @ ParachuteError::WrongBuyer)]
+    pub seller: UncheckedAccount<'info>,
+    #[account(address = listing.cover_mint @ ParachuteError::WrongMint, mint::token_program = token_2022)]
+    pub cover_mint: Box<InterfaceAccount<'info, IMint>>,
+    #[account(mut, token::mint = cover_mint, token::authority = seller, token::token_program = token_2022)]
+    pub seller_cover: Box<InterfaceAccount<'info, ITokenAccount>>,
+    #[account(
+        init_if_needed, payer = buyer,
+        associated_token::mint = cover_mint, associated_token::authority = buyer,
+        associated_token::token_program = token_2022,
+    )]
+    pub buyer_cover: Box<InterfaceAccount<'info, ITokenAccount>>,
+    #[account(mut, token::mint = config.usdc_mint, token::authority = buyer)]
+    pub buyer_usdc: Box<Account<'info, TokenAccount>>,
+    #[account(mut, token::mint = config.usdc_mint, token::authority = seller)]
+    pub seller_usdc: Box<Account<'info, TokenAccount>>,
+    pub token_program: Program<'info, Token>,
+    pub token_2022: Program<'info, Token2022>,
+    pub associated_token_program: Program<'info, AssociatedToken>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct CancelListing<'info> {
+    #[account(mut)]
+    pub seller: Signer<'info>,
+    #[account(
+        mut, close = seller,
+        seeds = [b"listing", listing.cover_mint.as_ref(), seller.key().as_ref()], bump = listing.bump
+    )]
+    pub listing: Account<'info, Listing>,
 }
 
 #[account]
@@ -978,6 +1271,26 @@ pub struct PolicySettled {
     pub policy: Pubkey,
     pub settle_price: u128,
     pub payout: u64,
+}
+
+#[event]
+pub struct PolicyTokenized {
+    pub policy: Pubkey,
+    pub mint: Pubkey,
+    pub holder: Pubkey,
+}
+#[event]
+pub struct CoverListed {
+    pub policy: Pubkey,
+    pub seller: Pubkey,
+    pub price: u64,
+}
+#[event]
+pub struct CoverBought {
+    pub policy: Pubkey,
+    pub seller: Pubkey,
+    pub buyer: Pubkey,
+    pub price: u64,
 }
 
 #[error_code]

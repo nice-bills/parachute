@@ -2,6 +2,7 @@ import { NextResponse, connection as dynamicRequest } from "next/server";
 import bs58 from "bs58";
 import { connection, readConfig } from "@/lib/server/chain";
 import { listLoans, readBook } from "@/lib/server/loans";
+import { holderOf, listListings } from "@/lib/server/covers";
 import { PROGRAM_ID, POLICY_DISC, INDEX_DISC, decodePolicy, decodeIndex, u128ToPrice, STATUS } from "@/lib/onchain";
 
 
@@ -11,18 +12,30 @@ export async function GET() {
   try {
     const cfg = await readConfig();
     const vault = await connection.getTokenAccountBalance(cfg.vault);
-    const [pol, idx, loans, book] = await Promise.all([
+    const [pol, idx, loans, book, listings] = await Promise.all([
       connection.getProgramAccounts(PROGRAM_ID, { filters: [{ memcmp: { offset: 0, bytes: bs58.encode(POLICY_DISC()) } }] }),
       connection.getProgramAccounts(PROGRAM_ID, { filters: [{ memcmp: { offset: 0, bytes: bs58.encode(INDEX_DISC()) } }] }),
       listLoans().catch(() => []),
       readBook().catch(() => null),
+      listListings().catch(() => []),
     ]);
-    const policies = pol
-      .map(({ pubkey, account }) => {
-        const p = decodePolicy(account.data);
+    const decoded = pol.map(({ pubkey, account }) => ({ pubkey, p: decodePolicy(account.data) }));
+    // Covers made into tokens belong to whoever holds the token now.
+    // One at a time: public devnet RPC turns away bursts. Only tokenized covers need a lookup.
+    const holders: (Awaited<ReturnType<typeof holderOf>> | null)[] = [];
+    for (const { pubkey, p } of decoded) {
+      holders.push(await holderOf(pubkey, p.owner).catch(() => ({ tokenized: true, holder: p.owner, coverMint: p.owner })));
+    }
+    const policies = decoded
+      .map(({ pubkey, p }, i) => {
+        const h = holders[i];
+        const listing = listings.find((l) => l.policy === pubkey.toBase58() && l.live && h && l.seller === h.holder.toBase58());
         return {
           address: pubkey.toBase58(),
-          owner: p.owner.toBase58(),
+          owner: (h?.holder ?? p.owner).toBase58(),
+          tokenized: !!h?.tokenized,
+          coverMint: h?.coverMint?.toBase58() ?? null,
+          listing: listing ? { price: listing.price, seller: listing.seller, listedAt: listing.listedAt } : null,
           mint: p.coveredMint.toBase58(),
           cover: Number(p.cover) / 1e6,
           premium: Number(p.premium) / 1e6,
@@ -68,6 +81,7 @@ export async function GET() {
       premiumsEarned: Number(cfg.premiumsEarned) / 1e6,
       claimsPaid: Number(cfg.claimsPaid) / 1e6,
       policies,
+      listings,
       week,
       index,
     });

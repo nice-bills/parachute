@@ -7,6 +7,7 @@ import { quotesFor } from "@/lib/server/market";
 import { dailyFromHourly } from "@/lib/server/anyToken";
 import { decodePolicy, saleMessage, priceToU128, u128ToPrice } from "@/lib/onchain";
 import { sellBackPrice } from "@/lib/pricing";
+import { holderOf } from "@/lib/server/covers";
 
 installCache();
 
@@ -42,10 +43,13 @@ export async function POST(req: Request) {
     const spot = priceToU128(t.coin.price);
     const validUntil = BigInt(now + 90);
     const msg = saleMessage(key, p.owner, price, spot, validUntil);
+    // For a cover made into a token, the seller is whoever holds the token.
+    const h = await holderOf(key, p.owner, true);
     return NextResponse.json({
       sale: {
         policy: key.toBase58(),
-        owner: p.owner.toBase58(),
+        owner: h.holder.toBase58(),
+        holderAccount: h.holderAccount?.toBase58(),
         price: price.toString(),
         spot: spot.toString(),
         validUntil: validUntil.toString(),

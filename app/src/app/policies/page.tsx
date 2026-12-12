@@ -1,8 +1,8 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
-import { PublicKey } from "@solana/web3.js";
-import { fmtPrice, fmtUsd, short, explorer, pct, sellBackIxs, sendWith, blinkLink, xPostLink, type SignedSale } from "@/lib/client";
+import { PublicKey, TransactionInstruction } from "@solana/web3.js";
+import { fmtPrice, fmtUsd, short, explorer, pct, sellBackIxs, sendWith, blinkLink, xPostLink, tokenizeIxs, sendCoverIxs, listIxs, buyListedIxs, cancelListIxs, type SignedSale } from "@/lib/client";
 import { labelNextPhoneTx } from "@/lib/deeplinkWallet";
 import { PageHead, Pill, Segmented } from "@/components/ui";
 import { useTxFinished } from "@/components/WalletConnect";
@@ -10,7 +10,12 @@ import { useTxFinished } from "@/components/WalletConnect";
 type P = {
   address: string; owner: string; mint: string; cover: number; premium: number; maxPayout: number; s0: number;
   floor: number; limit: number; start: number; expiry: number; status: string; settlePrice: number; payout: number;
+  /** Made into a token: whoever holds it (owner) owns the cover. */
+  tokenized?: boolean;
+  listing?: { price: number; seller: string; listedAt: number } | null;
 };
+
+type View = "All" | "Mine" | "For sale";
 
 type Offer = {
   address: string;
@@ -41,7 +46,10 @@ export default function Policies() {
   const [offer, setOffer] = useState<Offer | null>(null);
   const [usdcMint, setUsdcMint] = useState<string | null>(null);
   const [all, setAll] = useState<P[]>([]);
-  const [mine, setMine] = useState(false);
+  const [view, setView] = useState<View>("All");
+  // The open send or sell form, if any, and what's typed in it.
+  const [panel, setPanel] = useState<{ address: string; kind: "send" | "list" } | null>(null);
+  const [field, setField] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [names, setNames] = useState<Record<string, string>>({});
@@ -128,7 +136,56 @@ export default function Policies() {
     }
   }
 
-  const list = mine && publicKey ? all.filter((p) => p.owner === publicKey.toBase58()) : all;
+  // Send one wallet action for a cover and report it in plain words.
+  async function run(p: P, label: string, ixs: TransactionInstruction[], done: string) {
+    if (!publicKey) return;
+    setBusy(p.address);
+    setMsg(null);
+    try {
+      labelNextPhoneTx(label);
+      await sendWith(connection, publicKey, (tx, c) => sendTransaction(tx, c), ixs);
+      setPanel(null);
+      setField("");
+      setMsg(done);
+      load();
+    } catch (e) {
+      setMsg((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  function submitPanel(p: P) {
+    if (!publicKey || !panel) return;
+    const policy = new PublicKey(p.address);
+    if (panel.kind === "send") {
+      let to: PublicKey;
+      try {
+        to = new PublicKey(field.trim());
+      } catch {
+        return setMsg("That isn't a Solana wallet address.");
+      }
+      if (to.equals(publicKey)) return setMsg("That's your own wallet.");
+      return run(p, "Sending your cover", sendCoverIxs(publicKey, to, policy), `Sent. ${short(to.toBase58())} now owns this cover and gets any payout.`);
+    }
+    const price = Number(field);
+    if (!(price > 0)) return setMsg("Enter a price above $0.");
+    if (price > p.maxPayout) return setMsg(`This cover can pay at most ${fmtUsd(p.maxPayout)}, so ask for less than that.`);
+    run(p, "Putting your cover on sale", listIxs(publicKey, policy, price), `Your cover is on sale for ${fmtUsd(price)}. Anyone can buy it from the For sale list, and the USDC comes to you.`);
+  }
+
+  function buyListed(p: P) {
+    if (!publicKey || !usdcMint || !p.listing) return;
+    run(
+      p,
+      "Buying a cover",
+      buyListedIxs(publicKey, { seller: p.listing.seller, policy: p.address, price: p.listing.price }, new PublicKey(usdcMint)),
+      `It's yours for ${fmtUsd(p.listing.price)}. You hold the cover token, so any payout comes to you.`,
+    );
+  }
+
+  const me = publicKey?.toBase58();
+  const list = view === "Mine" && me ? all.filter((p) => p.owner === me) : view === "For sale" ? all.filter((p) => p.listing && p.status === "Open") : all;
   const ended = (p: P) => p.status !== "Open";
   const days = (p: P) => {
     const s = p.expiry - p.start;
@@ -148,10 +205,17 @@ export default function Policies() {
           {busy === p.address ? "Selling…" : `Sell for ${fmtUsd(offer.offer)}`}
         </button>
       </div>
-    ) : p.status === "Open" && publicKey && p.owner === publicKey.toBase58() ? (
-      <button onClick={() => askOffer(p)} disabled={busy === p.address} className="btn-quiet min-h-11 w-full">
-        {busy === p.address ? "Pricing…" : "Sell it back now"}
+    ) : p.status === "Open" && p.listing && p.owner !== me ? (
+      <button onClick={() => buyListed(p)} disabled={!publicKey || busy === p.address} className="btn-accent min-h-11 w-full">
+        {!publicKey ? "Connect a wallet to buy" : busy === p.address ? "Buying…" : `Buy for ${fmtUsd(p.listing.price)}`}
       </button>
+    ) : p.status === "Open" && publicKey && p.owner === me ? (
+      <div className="space-y-2">
+        <button onClick={() => askOffer(p)} disabled={busy === p.address} className="btn-quiet min-h-11 w-full">
+          {busy === p.address ? "Working…" : "Sell it back now"}
+        </button>
+        {trade(p)}
+      </div>
     ) : ended(p) ? (
       <button onClick={() => setSharing(p)} className="btn-quiet min-h-11 w-full gap-2">
         <svg aria-hidden width="16" height="16" viewBox="0 0 16 16" fill="none">
@@ -160,6 +224,89 @@ export default function Policies() {
         Share
       </button>
     ) : null;
+  // Make it a token, then send it, put it on sale, or take it off sale.
+  const trade = (p: P) => {
+    if (!publicKey) return null;
+    const policy = new PublicKey(p.address);
+    if (!p.tokenized)
+      return (
+        <button
+          onClick={() =>
+            run(p, "Making your cover a token", tokenizeIxs(publicKey, policy), "Your cover is now a token in your wallet. Whoever holds it gets the payout, so you can send it or sell it.")
+          }
+          disabled={busy === p.address}
+          className="btn-quiet min-h-11 w-full"
+        >
+          Make it a token you can sell or send
+        </button>
+      );
+    if (panel?.address === p.address)
+      return (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            submitPanel(p);
+          }}
+          className="space-y-2"
+        >
+          <label className="block text-xs text-ink-3" htmlFor={`f-${p.address}`}>
+            {panel.kind === "send" ? "Send to this wallet" : "Your price in USDC"}
+          </label>
+          <input
+            id={`f-${p.address}`}
+            className="field w-full"
+            inputMode={panel.kind === "list" ? "decimal" : "text"}
+            autoComplete="off"
+            value={field}
+            onChange={(e) => setField(e.target.value)}
+            placeholder={panel.kind === "send" ? "Solana address" : "5.00"}
+          />
+          <div className="flex gap-2">
+            <button type="button" onClick={() => setPanel(null)} className="btn-quiet min-h-11 flex-1">
+              Cancel
+            </button>
+            <button type="submit" disabled={busy === p.address} className="btn-accent min-h-11 flex-1">
+              {busy === p.address ? "Working…" : panel.kind === "send" ? "Send cover" : "Put on sale"}
+            </button>
+          </div>
+          {panel.kind === "list" && <p className="text-xs text-ink-3">Anyone can buy it at this price until it ends, and the USDC comes straight to you.</p>}
+        </form>
+      );
+    if (p.listing)
+      return (
+        <div className="flex items-center gap-2">
+          <span className="min-w-0 flex-1 text-[13px] text-ink-2">
+            On sale for <span className="num font-semibold text-ink">{fmtUsd(p.listing.price)}</span>
+          </span>
+          <button onClick={() => run(p, "Taking your cover off sale", cancelListIxs(publicKey, policy), "Your cover is off sale.")} disabled={busy === p.address} className="btn-quiet min-h-11">
+            Take off sale
+          </button>
+        </div>
+      );
+    return (
+      <div className="grid grid-cols-2 gap-2">
+        <button
+          onClick={() => {
+            setPanel({ address: p.address, kind: "send" });
+            setField("");
+          }}
+          className="btn-quiet min-h-11"
+        >
+          Send
+        </button>
+        <button
+          onClick={() => {
+            setPanel({ address: p.address, kind: "list" });
+            setField("");
+          }}
+          className="btn-quiet min-h-11"
+        >
+          Sell to anyone
+        </button>
+      </div>
+    );
+  };
+  const forSale = all.filter((p) => p.listing && p.status === "Open").length;
   const paidTotal = all.reduce((t, p) => t + (p.status === "Paid out" ? p.payout || 0 : 0), 0);
   const open = all.filter((p) => p.status === "Open").length;
   return (
@@ -176,9 +323,22 @@ export default function Policies() {
         </div>
       </div>
       <div className="flex flex-wrap gap-2 px-1">
-        {publicKey && <Segmented label="Whose covers" options={["All", "Mine"] as const} value={mine ? "Mine" : "All"} onChange={(o) => setMine(o === "Mine")} />}
+        <Segmented
+          label="Which covers"
+          options={publicKey ? (["All", "Mine", "For sale"] as const) : (["All", "For sale"] as const)}
+          value={view}
+          onChange={(o) => setView(o)}
+        />
         <Segmented label="How much to show" options={["Simple", "Details"] as const} value={full ? "Details" : "Simple"} onChange={(o) => setFull(o === "Details")} />
       </div>
+      {forSale > 0 && view !== "For sale" && (
+        <button onClick={() => setView("For sale")} className="dark-panel flex w-full items-center justify-between rounded-2xl px-4 py-3 text-left text-sm">
+          <span>
+            {forSale === 1 ? "1 cover is" : `${forSale} covers are`} for sale. Buy one and its payout is yours.
+          </span>
+          <span aria-hidden>→</span>
+        </button>
+      )}
       {msg && (
         <div role="status" className="card py-4 text-sm">
           {msg}
@@ -208,7 +368,9 @@ export default function Policies() {
                 <a className="text-[17px] font-bold text-ink hover:underline" href={explorer("address", p.address)} target="_blank" rel="noreferrer">
                   {names[p.mint] ?? short(p.mint)}
                 </a>
-                <div className="text-[13px] text-ink-2 num">{days(p)} of cover</div>
+                <div className="text-[13px] text-ink-2 num">
+                  {days(p)} of cover{p.tokenized ? " · a token" : ""}
+                </div>
               </div>
               {p.status === "Paid out" ? (
                 <Pill tone="good">Paid out</Pill>
@@ -231,6 +393,11 @@ export default function Policies() {
                 {p.status === "Open" ? `Paid if it ends below ${fmtPrice(p.floor)}` : p.status === "Expired, no payout" ? `It stayed above ${fmtPrice(p.floor)}` : `Cost ${fmtUsd(p.premium)}`}
               </div>
             </div>
+            {p.listing && p.status === "Open" && p.owner !== me && (
+              <div className="text-[13px] font-semibold text-accent num">
+                For sale at {fmtUsd(p.listing.price)}. It pays up to {fmtUsd(p.maxPayout)}.
+              </div>
+            )}
             {full && (
               <div className="grid grid-cols-2 gap-y-1 border-t border-line pt-3 text-[13px] num">
                 <span className="text-ink-2">Protected</span>
@@ -255,10 +422,11 @@ export default function Policies() {
           </article>
         ))}
       </div>
-      {!list.length && <p className="card p-8 text-center text-sm text-ink-3">No covers yet.</p>}
+      {!list.length && <p className="card p-8 text-center text-sm text-ink-3">{view === "For sale" ? "Nothing is for sale right now." : "No covers yet."}</p>}
       <p className="px-2 text-xs text-ink-3">
         Before it ends, the owner can sell a cover back to the vault at a price signed from CoinGecko&apos;s price now. Anyone can settle a cover once it ends. It settles on the
-        average CoinGecko price over its last hours, and the program checks the signed price before it pays.
+        average CoinGecko price over its last hours, and the program checks the signed price before it pays. An owner can also make a cover into a token: whoever
+        holds the token owns the cover, so it can be sent or sold to anyone, and the payout goes to whoever holds it at the end.
       </p>
       {sharing && <ShareSheet p={sharing} name={names[sharing.mint] ?? "token"} onClose={() => setSharing(null)} />}
     </div>

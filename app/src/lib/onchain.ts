@@ -1,7 +1,7 @@
 // Parachute program client: PDAs, instruction builders and account decoders.
 // Written by hand against program/programs/parachute/src/lib.rs (the program ships no IDL).
 import { PublicKey, TransactionInstruction, SystemProgram, SYSVAR_INSTRUCTIONS_PUBKEY, Ed25519Program } from "@solana/web3.js";
-import { TOKEN_PROGRAM_ID } from "@solana/spl-token";
+import { TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID, ASSOCIATED_TOKEN_PROGRAM_ID, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { sha256 } from "@noble/hashes/sha2";
 
 export const PROGRAM_ID = new PublicKey(process.env.NEXT_PUBLIC_PROGRAM_ID ?? "4YkSwpGscvPzYvd7ghuKXaEc6tqg7K9y8MKfX5sKtSNP");
@@ -19,6 +19,11 @@ export const indexPda = (mint: PublicKey) => pda(enc.encode("index"), mint.toByt
 export const bookPda = () => pda(enc.encode("book"));
 export const loanPda = (id: bigint) => pda(enc.encode("loan"), u64(id));
 export const escrowPda = (id: bigint) => pda(enc.encode("escrow"), u64(id));
+/** The one-token mint a cover becomes when its owner makes it a token. */
+export const coverMintPda = (policy: PublicKey) => pda(enc.encode("cover"), policy.toBytes());
+export const listingPda = (mint: PublicKey, seller: PublicKey) => pda(enc.encode("listing"), mint.toBytes(), seller.toBytes());
+/** A wallet's account for a cover token (cover tokens live on the Token-2022 program). */
+export const coverAta = (mint: PublicKey, owner: PublicKey) => getAssociatedTokenAddressSync(mint, owner, true, TOKEN_2022_PROGRAM_ID);
 
 // ---------- byte helpers ----------
 export function u64(v: bigint): Uint8Array {
@@ -140,18 +145,18 @@ export function buyPolicyIx(q: Quote, buyerUsdc: PublicKey) {
   });
 }
 
-export function settlePolicyIx(cranker: PublicKey, policy: PublicKey, ownerUsdc: PublicKey, settlePrice: bigint) {
+export function settlePolicyIx(cranker: PublicKey, policy: PublicKey, ownerUsdc: PublicKey, settlePrice: bigint, holderAccount?: PublicKey) {
   return new TransactionInstruction({
     programId: PROGRAM_ID,
-    keys: [meta(cranker, false, true), meta(configPda(), true), meta(vaultPda(), true), meta(policy, true), meta(ownerUsdc, true), meta(SYSVAR_INSTRUCTIONS_PUBKEY), meta(TOKEN_PROGRAM_ID)],
+    keys: [meta(cranker, false, true), meta(configPda(), true), meta(vaultPda(), true), meta(policy, true), meta(ownerUsdc, true), meta(SYSVAR_INSTRUCTIONS_PUBKEY), meta(TOKEN_PROGRAM_ID), ...(holderAccount ? [meta(holderAccount)] : [])],
     data: Buffer.from(concat(disc("settle_policy"), u128(settlePrice))),
   });
 }
 
-export function sellBackIx(owner: PublicKey, policy: PublicKey, ownerUsdc: PublicKey, price: bigint, spot: bigint, validUntil: bigint) {
+export function sellBackIx(owner: PublicKey, policy: PublicKey, ownerUsdc: PublicKey, price: bigint, spot: bigint, validUntil: bigint, holderAccount?: PublicKey) {
   return new TransactionInstruction({
     programId: PROGRAM_ID,
-    keys: [meta(owner, false, true), meta(configPda(), true), meta(vaultPda(), true), meta(policy, true), meta(ownerUsdc, true), meta(SYSVAR_INSTRUCTIONS_PUBKEY), meta(TOKEN_PROGRAM_ID)],
+    keys: [meta(owner, false, true), meta(configPda(), true), meta(vaultPda(), true), meta(policy, true), meta(ownerUsdc, true), meta(SYSVAR_INSTRUCTIONS_PUBKEY), meta(TOKEN_PROGRAM_ID), ...(holderAccount ? [meta(holderAccount)] : [])],
     data: Buffer.from(concat(disc("sell_back"), u64(price), u128(spot), i64(validUntil))),
   });
 }
@@ -295,3 +300,57 @@ export function decodeBook(d: Uint8Array) {
 }
 
 export const STATUS = ["Open", "Expired, no payout", "Paid out", "Sold back"] as const;
+
+// ---- Tradable cover: a cover becomes one token that whoever holds it owns. ----
+
+export function tokenizePolicyIx(owner: PublicKey, policy: PublicKey) {
+  const mint = coverMintPda(policy);
+  return new TransactionInstruction({
+    programId: PROGRAM_ID,
+    keys: [
+      meta(owner, true, true), meta(configPda()), meta(policy, true), meta(mint, true), meta(coverAta(mint, owner), true),
+      meta(TOKEN_2022_PROGRAM_ID), meta(ASSOCIATED_TOKEN_PROGRAM_ID), meta(SystemProgram.programId),
+    ],
+    data: Buffer.from(disc("tokenize_policy")),
+  });
+}
+
+export function listCoverIx(seller: PublicKey, policy: PublicKey, price: bigint) {
+  const mint = coverMintPda(policy);
+  return new TransactionInstruction({
+    programId: PROGRAM_ID,
+    keys: [
+      meta(seller, true, true), meta(policy), meta(mint), meta(coverAta(mint, seller), true), meta(listingPda(mint, seller), true),
+      meta(TOKEN_2022_PROGRAM_ID), meta(SystemProgram.programId),
+    ],
+    data: Buffer.from(concat(disc("list_cover"), u64(price))),
+  });
+}
+
+export function buyCoverIx(buyer: PublicKey, l: { seller: PublicKey; policy: PublicKey; coverMint: PublicKey }, maxPrice: bigint, usdcMint: PublicKey) {
+  return new TransactionInstruction({
+    programId: PROGRAM_ID,
+    keys: [
+      meta(buyer, true, true), meta(configPda()), meta(l.policy), meta(listingPda(l.coverMint, l.seller), true), meta(l.seller, true),
+      meta(l.coverMint), meta(coverAta(l.coverMint, l.seller), true), meta(coverAta(l.coverMint, buyer), true),
+      meta(getAssociatedTokenAddressSync(usdcMint, buyer, true), true), meta(getAssociatedTokenAddressSync(usdcMint, l.seller, true), true),
+      meta(TOKEN_PROGRAM_ID), meta(TOKEN_2022_PROGRAM_ID), meta(ASSOCIATED_TOKEN_PROGRAM_ID), meta(SystemProgram.programId),
+    ],
+    data: Buffer.from(concat(disc("buy_cover"), u64(maxPrice))),
+  });
+}
+
+export function cancelListingIx(seller: PublicKey, coverMint: PublicKey) {
+  return new TransactionInstruction({
+    programId: PROGRAM_ID,
+    keys: [meta(seller, true, true), meta(listingPda(coverMint, seller), true)],
+    data: Buffer.from(disc("cancel_listing")),
+  });
+}
+
+export const LISTING_DISC = () => accDisc("Listing");
+export function decodeListing(d: Uint8Array) {
+  if (!same(d.slice(0, 8), accDisc("Listing"))) throw new Error("not a Listing account");
+  const r = new R(d);
+  return { seller: r.pk(), policy: r.pk(), coverMint: r.pk(), price: r.u64(), listedAt: r.i64(), bump: r.u8() };
+}
