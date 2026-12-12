@@ -66,7 +66,7 @@ export default function RedTeam() {
     <div className="space-y-8">
       <PageHead
         title="Can anyone rob the vault?"
-        lede="We tried nine ways against the live program on devnet. Nothing is spent."
+        lede="We tried to cheat quotes, rob the vault and take other people's covers, loans and cover tokens, against the live program on devnet. Nothing is spent."
       />
 
       {r?.error && (

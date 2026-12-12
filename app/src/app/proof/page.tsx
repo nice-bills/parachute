@@ -381,7 +381,7 @@ export default function ProofPage() {
         Prices are one half. The other is whether anyone can take money they
         shouldn&apos;t.{" "}
         <Link href="/red-team" className="text-ink underline decoration-ink-3 underline-offset-4 hover:decoration-ink">
-          See the nine attacks we tried
+          See the 28 attacks we tried
         </Link>
       </p>
 
