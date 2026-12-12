@@ -1,4 +1,5 @@
 "use client";
+import Dock from "@/components/Dock";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
@@ -340,7 +341,7 @@ export default function Home() {
                     ));
 
   return (
-    <div className="space-y-4 pb-[calc(8rem+env(safe-area-inset-bottom))] md:space-y-5 lg:pb-0">
+    <div className="space-y-4 md:space-y-5">
       {/* Token: tap to change it. */}
       <section className="space-y-3 px-1">
         <div className="flex items-center gap-3">
@@ -439,16 +440,41 @@ export default function Home() {
           <div className={`grid grid-cols-1 gap-4 lg:grid-cols-[1.5fr_1fr] lg:items-start transition-opacity ${loading ? "opacity-50" : ""}`}>
             {/* The floor: drag the line on the chart. */}
             <section id="floor-card" tabIndex={-1} className="card min-w-0 space-y-3 outline-none md:space-y-4">
-              <div className="flex items-end justify-between gap-3">
-                <div>
+              <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between sm:gap-3">
+                <div className="min-w-0">
                   <p className="text-sm font-medium text-ink-2">Paid if {sym} falls more than</p>
-                  <div className="big text-[52px] text-ink md:text-[80px]">{floorPct}%</div>
+                  {/* Step the floor one percent at a time: easy with a thumb. */}
+                  <div className="mt-1 flex items-center gap-2">
+                    <button
+                      type="button"
+                      aria-label="1% less"
+                      disabled={floorPct <= FLOOR_MIN}
+                      onClick={() => {
+                        edit();
+                        setFloorPct(Math.max(FLOOR_MIN, floorPct - 1));
+                      }}
+                      className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-ink/[0.07] text-ink transition-transform active:scale-95 disabled:opacity-30"
+                    >
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden><path d="M5 12h14" /></svg>
+                    </button>
+                    <div className="big min-w-[2.4ch] text-center text-[52px] leading-none text-ink num md:text-[80px]">{floorPct}%</div>
+                    <button
+                      type="button"
+                      aria-label="1% more"
+                      disabled={floorPct >= FLOOR_MAX}
+                      onClick={() => {
+                        edit();
+                        setFloorPct(Math.min(FLOOR_MAX, floorPct + 1));
+                      }}
+                      className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-ink/[0.07] text-ink transition-transform active:scale-95 disabled:opacity-30"
+                    >
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden><path d="M5 12h14M12 5v14" /></svg>
+                    </button>
+                  </div>
                 </div>
-                <div className="pb-2 text-right text-sm text-ink-2 num">
-                  Below <span className="font-semibold text-ink">{fmtPrice(floorPx)}</span>
-                  <br />
-                  on {ends}
-                </div>
+                <p className="text-sm text-ink-2 num sm:pb-2 sm:text-right">
+                  That&apos;s below <span className="font-semibold text-ink">{fmtPrice(floorPx)}</span> on {ends}
+                </p>
               </div>
               <FloorChart
                 history={data.history}
@@ -466,6 +492,26 @@ export default function Home() {
                 windows={past?.windows ?? []}
                 symbol={sym}
               />
+              {/* The same floor as a plain slider, the width of the card. */}
+              <div className="space-y-1">
+                <input
+                  type="range"
+                  min={FLOOR_MIN}
+                  max={FLOOR_MAX}
+                  step={1}
+                  value={floorPct}
+                  onChange={(e) => {
+                    edit();
+                    setFloorPct(Number(e.target.value));
+                  }}
+                  aria-label={`How far ${sym} has to fall`}
+                  className="floor-range w-full"
+                />
+                <div className="flex justify-between text-xs text-ink-3">
+                  <span>{FLOOR_MIN}%: pays sooner, costs more</span>
+                  <span>{FLOOR_MAX}%</span>
+                </div>
+              </div>
               <div id="length-ctl" tabIndex={-1} role="group" aria-label="Length" className="flex gap-1 rounded-full bg-sunk p-1 outline-none">
                 {lengths.map((t) => (
                   <button
@@ -619,9 +665,8 @@ export default function Home() {
             </div>
           </div>
 
-          {/* On a phone the buy stays on screen, just above the tab bar. */}
-          <div className="fixed inset-x-3 bottom-[calc(5.4rem+env(safe-area-inset-bottom))] z-20 lg:hidden">
-            <div className="dark-panel space-y-2 rounded-[30px] border border-line p-2 shadow-[0_-10px_30px_rgb(0_0_0/0.55)]">
+          {/* On a phone the buy sits in the dock at the bottom, on top of the tabs. */}
+          <Dock>
               {sel.ok ? (
                 <>
                   <p className="truncate px-3 pt-1 text-[13px] text-ink-2 num">
@@ -649,8 +694,7 @@ export default function Home() {
               )}
               {busy && <p className="truncate px-3 pb-1 text-xs text-ink-2">{busy}</p>}
               {err && !busy && <p className="px-3 pb-1 text-xs leading-snug text-bad">{err}</p>}
-            </div>
-          </div>
+          </Dock>
 
           <LiveCounter />
           {data.onchain && <OnchainCheck d={data} />}

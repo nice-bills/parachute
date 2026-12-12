@@ -1,4 +1,5 @@
 "use client";
+import Dock from "@/components/Dock";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
@@ -262,7 +263,7 @@ export default function Borrow() {
   ) : null;
 
   return (
-    <div className="space-y-4 pb-[calc(9rem+env(safe-area-inset-bottom))] md:space-y-5 lg:pb-0">
+    <div className="space-y-4 md:space-y-5">
       <PageHead
         eyebrow="Borrow · devnet"
         title="Borrow USDC. Nothing gets sold."
@@ -478,8 +479,7 @@ export default function Borrow() {
 
       {/* Phone: the deal and the slide stay on screen. */}
       {data && (
-        <div className="fixed inset-x-3 bottom-[calc(5.4rem+env(safe-area-inset-bottom))] z-20 lg:hidden">
-          <div className="dark-panel space-y-2 rounded-[30px] border border-line p-2 shadow-[0_-10px_30px_rgb(0_0_0/0.55)]">
+        <Dock>
             {ok ? (
               <p className="truncate px-3 pt-1 text-[13px] text-ink-2 num">
                 Get <span className="font-bold text-accent">{fmtUsd(ok.get, 0)}</span> now · pay back {fmtUsd(ok.principal, 0)} by {day(due)}
@@ -490,8 +490,7 @@ export default function Borrow() {
             {(ok || !publicKey) && action}
             {busy && <p className="truncate px-3 pb-1 text-xs text-ink-2">{busy}</p>}
             {err && !busy && <p className="px-3 pb-1 text-xs leading-snug text-bad">{err}</p>}
-          </div>
-        </div>
+        </Dock>
       )}
     </div>
   );

@@ -32,6 +32,9 @@ export default function FloorChart({ history, price, tenor, floorPct, limitPct, 
   const [h, setH] = useState(320);
   const [hover, setHover] = useState<number | null>(null);
   const [dragging, setDragging] = useState(false);
+  // Dragging moves the floor by how far your finger travels (a few pixels per percent), not to
+  // wherever the finger is, so small moves give small changes even on a short phone chart.
+  const start = useRef<{ y: number; pct: number } | null>(null);
 
   useEffect(() => {
     const el = box.current;
@@ -64,8 +67,8 @@ export default function FloorChart({ history, price, tenor, floorPct, limitPct, 
     return { x, y, py, histW, path, area, t0, t1 };
   }, [pts, w, h, price, max, limitPct]);
 
-  /** The floor, in whole percent, at a height on the chart. */
-  const pctAt = (yy: number) => Math.min(max, Math.max(min, Math.round((1 - g.py(yy) / price) * 100)));
+  const PX_PER_PCT = 7;
+  const clamp = (p: number) => Math.min(max, Math.max(min, Math.round(p)));
 
   function local(e: React.PointerEvent) {
     const r = box.current!.getBoundingClientRect();
@@ -76,12 +79,16 @@ export default function FloorChart({ history, price, tenor, floorPct, limitPct, 
     if (px < g.histW && !(e.target as HTMLElement).closest?.("[data-handle]")) return;
     e.preventDefault();
     setDragging(true);
+    start.current = { y: py, pct: floorPct };
     box.current?.setPointerCapture?.(e.pointerId);
-    onFloor(pctAt(py));
   }
   function onMove(e: React.PointerEvent) {
     const { px, py } = local(e);
-    if (dragging) return onFloor(pctAt(py));
+    if (dragging && start.current) {
+      const next = clamp(start.current.pct + (py - start.current.y) / PX_PER_PCT);
+      if (next !== floorPct) onFloor(next);
+      return;
+    }
     if (px < g.histW && e.pointerType === "mouse") {
       const t = g.t0 + (px / g.histW) * (g.t1 - g.t0);
       let best = 0;
@@ -93,6 +100,7 @@ export default function FloorChart({ history, price, tenor, floorPct, limitPct, 
   }
   function onUp() {
     setDragging(false);
+    start.current = null;
   }
 
   const zoneX = g.histW;
@@ -196,7 +204,7 @@ export default function FloorChart({ history, price, tenor, floorPct, limitPct, 
             if (["ArrowDown", "ArrowRight", "PageDown"].includes(e.key)) onFloor(Math.min(floorPct + step, max));
             if (["ArrowUp", "ArrowLeft", "PageUp"].includes(e.key)) onFloor(Math.max(floorPct - step, min));
           }}
-          className={`dark-panel absolute flex h-9 -translate-y-1/2 cursor-grab items-center gap-2 whitespace-nowrap rounded-full pl-2.5 pr-3.5 text-[13px] font-semibold shadow-[0_6px_18px_rgb(0_0_0/0.3)] num outline-none focus-visible:ring-2 focus-visible:ring-green active:cursor-grabbing ${
+          className={`dark-panel absolute flex h-11 -translate-y-1/2 cursor-grab items-center gap-2 whitespace-nowrap rounded-full pl-3 pr-4 text-[13px] font-semibold before:absolute before:-inset-3 before:content-[''] shadow-[0_6px_18px_rgb(0_0_0/0.3)] num outline-none focus-visible:ring-2 focus-visible:ring-green active:cursor-grabbing ${
             dragging ? "scale-105" : "transition-[top,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]"
           }`}
           style={{ top: selY, right: 6, touchAction: "none" }}
@@ -212,7 +220,7 @@ export default function FloorChart({ history, price, tenor, floorPct, limitPct, 
           <span>Floor {fmtPrice(floorPx)}</span>
         </div>
       </div>
-      <p className="text-center text-xs text-ink-3">{dragging ? "Let go to set your floor" : "Drag the floor up or down"}</p>
+      <p className="text-center text-xs text-ink-3">{dragging ? "Let go to set your floor" : "Drag anywhere on the right side, or use the slider below"}</p>
     </div>
   );
 }

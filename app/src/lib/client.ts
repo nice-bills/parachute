@@ -27,18 +27,31 @@ export async function walletFunds(c: Connection, owner: PublicKey, usdcMint: Pub
   return { sol: lamports / 1e9, usdc };
 }
 
-/** Turn a failed simulation into a sentence a person can act on. */
+/** Turn a failed simulation or send into a sentence a person can act on. Nothing was spent in any of these. */
 export function explainFailure(logs: string[] | null | undefined, err: unknown): string {
   const all = (logs ?? []).join("\n");
-  const e = JSON.stringify(err ?? "");
-  if (/InvalidAccountForFee|AccountNotFound|InsufficientFundsForFee|insufficient lamports/i.test(e + all)) return "This wallet has no devnet SOL to pay the fee.";
+  const e = typeof err === "string" ? err : JSON.stringify(err ?? "");
+  const t = e + "\n" + all;
+  const again = "Nothing was spent. Please try again.";
+  if (/BlockhashNotFound|blockhash not found|block height exceeded|TransactionExpired/i.test(t))
+    return `It took a little too long to approve in the wallet, so Solana let it lapse. ${again}`;
+  if (/InsufficientFundsForRent/i.test(t)) return "This wallet needs a little more devnet SOL to open the cover. Tap More, then Get test USDC, which adds SOL too.";
+  if (/InvalidAccountForFee|AccountNotFound|InsufficientFundsForFee|insufficient lamports/i.test(t)) return "This wallet has no devnet SOL to pay the fee. Tap More, then Get test USDC, which adds SOL too.";
   if (/AccountNotInitialized|expected this account to be already initialized|InvalidAccountData|could not find account/i.test(all))
-    return "This wallet has no test USDC yet.";
+    return "This wallet has no test USDC yet. Tap More, then Get test USDC.";
+  if (/already been processed/i.test(t)) return "That one already went through.";
   const anchor = all.match(/Error Message: ([^.\n]+)/)?.[1];
-  if (anchor) return /expired/i.test(anchor) ? "The price quote ran out while you approved. Tap Buy again." : `${anchor}.`;
-  if (/insufficient funds/i.test(all)) return "This wallet doesn't have enough test USDC for this cover.";
-  if (/BlockhashNotFound/i.test(e)) return "Solana's network moved on while you approved. Tap Buy again.";
-  return "Solana would reject this transaction.";
+  if (anchor) {
+    if (/expired/i.test(anchor)) return `The price was only held for a short time and ran out while you approved. ${again}`;
+    if (/reserve this much/i.test(anchor)) return "The vault can't take on that much cover right now. Try a smaller amount.";
+    return `Solana turned it down: ${anchor}.`;
+  }
+  if (/insufficient funds/i.test(all)) return "This wallet doesn't have enough test USDC for this. Tap More, then Get test USDC.";
+  if (/exceeded CUs|computational budget exceeded/i.test(all)) return `Solana ran out of room to process it. ${again}`;
+  if (/429|Too Many Requests/i.test(e)) return `The devnet network is busy right now. ${again}`;
+  // Anything else: say what the network said, briefly, so it can be reported.
+  const why = all.match(/(?:Program log: |Error: |failed: )([^\n]{4,120})/)?.[1] ?? e.replace(/^"|"$/g, "").split("\\n")[0].slice(0, 120);
+  return `Solana turned it down${why ? ` (${why.replace(/[{}"]/g, "").trim()})` : ""}. Nothing was spent.`;
 }
 
 export async function sendWith(c: Connection, payer: PublicKey, send: SendFn, ixs: TransactionInstruction[]) {

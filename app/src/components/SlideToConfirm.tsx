@@ -19,8 +19,8 @@ export default function SlideToConfirm({
   const track = useRef<HTMLDivElement>(null);
   const [x, setX] = useState(0);
   const [drag, setDrag] = useState<{ start: number; max: number } | null>(null);
-  const KNOB = 52;
-  const PAD = 6;
+  const KNOB = 46;
+  const PAD = 5;
 
   function down(e: React.PointerEvent) {
     if (disabled || busy) return;
@@ -45,7 +45,7 @@ export default function SlideToConfirm({
   return (
     <div
       ref={track}
-      className={`light relative flex h-16 w-full min-w-0 items-center overflow-hidden rounded-full bg-surface select-none ${disabled ? "opacity-50" : ""}`}
+      className={`light relative flex h-14 w-full min-w-0 items-center overflow-hidden rounded-full bg-surface select-none ${disabled ? "opacity-50" : ""}`}
       style={{ touchAction: "none" }}
     >
       <div
@@ -65,7 +65,7 @@ export default function SlideToConfirm({
           // A click with no drag (keyboard, or a screen reader's double tap) confirms.
           if (e.detail === 0) onConfirm();
         }}
-        className="relative z-10 ml-1.5 flex h-[52px] w-[52px] shrink-0 cursor-grab items-center justify-center rounded-full bg-green text-white shadow-[0_4px_12px_rgb(31_122_77/0.35)] active:cursor-grabbing disabled:cursor-default"
+        className="relative z-10 ml-[5px] flex h-[46px] w-[46px] shrink-0 cursor-grab items-center justify-center rounded-full bg-green text-white shadow-[0_4px_12px_rgb(31_122_77/0.35)] active:cursor-grabbing disabled:cursor-default"
         style={{ transform: `translateX(${x}px)`, transition: drag ? "none" : "transform 220ms cubic-bezier(0.23,1,0.32,1)" }}
       >
         {busy ? (
@@ -85,7 +85,7 @@ export default function SlideToConfirm({
       >
         {busy ?? label}
       </span>
-      {right && <span className="pointer-events-none shrink-0 pr-6 font-display text-[18px] font-extrabold tracking-[-0.02em] text-ink num">{right}</span>}
+      {right && <span className="pointer-events-none shrink-0 pr-5 font-display text-[18px] font-extrabold tracking-[-0.02em] text-ink num">{right}</span>}
     </div>
   );
 }

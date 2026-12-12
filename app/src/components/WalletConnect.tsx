@@ -4,20 +4,17 @@
 // - on Android, "Wallet on this phone", which asks the phone which wallet app to use;
 // - on iPhone, Phantom and Solflare, which open only to approve and then send you back.
 // The site itself always stays in the person's normal browser.
-import { createContext, ReactNode, useCallback, useContext, useEffect, useState } from "react";
+import { createContext, ReactNode, useCallback, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { WalletReadyState, type WalletName } from "@solana/wallet-adapter-base";
 // The name Solana's Mobile Wallet Adapter registers under on Android.
 const SolanaMobileWalletAdapterWalletName = "Mobile Wallet Adapter";
 import { confirm, explainFailure, explorer } from "@/lib/client";
-import { RETURNED_TX_KEY, TX_DONE_KEY, TX_FINISHED_EVENT, WAITING_KEY, type ReturnedTx, type TxDone } from "@/lib/deeplinkWallet";
+import { HANDOFF_FAILED, isHandingOff, RETURNED_TX_KEY, TX_DONE_KEY, TX_FINISHED_EVENT, WAITING_KEY, type ReturnedTx, type TxDone } from "@/lib/deeplinkWallet";
 import bs58 from "bs58";
 
 function explain(msg: string, logs?: string[]) {
-  if (logs?.length || /Simulation failed/i.test(msg)) return `Solana turned it down: ${explainFailure(logs, msg)}`;
-  if (/blockhash not found|block height exceeded/i.test(msg)) return "Solana turned it down because it took too long to approve. Please try again.";
-  if (/insufficient|0x1\b/i.test(msg)) return "Solana turned it down: the wallet doesn't have enough devnet SOL or test USDC.";
-  return `Solana turned it down: ${msg.split("\n")[0].slice(0, 140)}`;
+  return explainFailure(logs, msg);
 }
 
 const Ctx = createContext<{ open: () => void }>({ open: () => {} });
@@ -160,6 +157,7 @@ export function PhoneReturnNotice() {
   const [r, setR] = useState<ReturnedTx | null>(null);
   const [state, setState] = useState<"checking" | "done" | "failed">("checking");
   const [many, setMany] = useState<{ ok: number; total: number } | null>(null);
+  const [fail, setFail] = useState<string | null>(null);
   // The tab that went to the wallet: when the result shows up from the tab iOS opened, show it here too.
   useEffect(() => {
     function pickup() {
@@ -192,67 +190,120 @@ export function PhoneReturnNotice() {
       document.removeEventListener("visibilitychange", pickup);
     };
   }, []);
+  // Send what the wallet signed. This runs in the tab you're looking at: the tab the wallet opened
+  // closes itself straight away when it can, so the tab you started in does the work.
   useEffect(() => {
-    let v: ReturnedTx | null = null;
-    try {
-      v = JSON.parse(localStorage.getItem(RETURNED_TX_KEY) || "null");
-    } catch {}
-    localStorage.removeItem(RETURNED_TX_KEY);
-    if (!v || Date.now() - v.at > 10 * 60_000) return;
-    setR(v);
-    const ret = v;
-    (async () => {
-      if (ret.signedAll?.length) {
-        // "Protect all": send each policy, then count how many Solana confirmed.
-        const total = ret.signedAll.length;
-        const sigs = ret.signatures ?? [];
-        const results = await Promise.all(
-          ret.signedAll.map(async (t, i) => {
-            try {
-              await connection.sendRawTransaction(bs58.decode(t), { skipPreflight: false, maxRetries: 5 });
-            } catch (e) {
-              if (!/already been processed/i.test((e as Error).message || "")) return false;
+    let running = false;
+    async function run() {
+      if (running || isHandingOff() || document.visibilityState !== "visible") return;
+      let v: ReturnedTx | null = null;
+      try {
+        v = JSON.parse(localStorage.getItem(RETURNED_TX_KEY) || "null");
+      } catch {}
+      if (!v) return;
+      localStorage.removeItem(RETURNED_TX_KEY);
+      if (Date.now() - v.at > 10 * 60_000) return;
+      running = true;
+      try {
+        sessionStorage.removeItem(WAITING_KEY);
+      } catch {}
+      const ret = v;
+      setR(ret);
+      setState("checking");
+      setMany(null);
+      setFail(null);
+      const finish = (ok: boolean, error?: string, signature = ret.signature) => {
+        const d: TxDone = { wallet: ret.wallet, label: ret.label, signature, ok, error, at: Date.now() };
+        publishDone({ ...ret, signature }, ok, error);
+        window.dispatchEvent(new CustomEvent<TxDone>(TX_FINISHED_EVENT, { detail: d }));
+      };
+      try {
+        if (ret.signedAll?.length) {
+          // "Protect all": send each policy, then count how many Solana confirmed.
+          const total = ret.signedAll.length;
+          const sigs = ret.signatures ?? [];
+          const results = await Promise.all(
+            ret.signedAll.map(async (t, i) => {
+              try {
+                await connection.sendRawTransaction(bs58.decode(t), { skipPreflight: false, maxRetries: 5 });
+              } catch (e) {
+                if (!/already been processed/i.test((e as Error).message || "")) return false;
+              }
+              return sigs[i] ? confirm(connection, sigs[i], 90_000).then(() => true, () => false) : false;
+            }),
+          );
+          const ok = results.filter(Boolean).length;
+          setMany({ ok, total });
+          setState(ok ? "done" : "failed");
+          return finish(ok > 0, ok ? undefined : "Solana didn't confirm them.");
+        }
+        if (ret.error) {
+          const error = `${ret.wallet} didn't sign it: ${ret.error}`;
+          return finish(false, error);
+        }
+        if (ret.signed) {
+          try {
+            await connection.sendRawTransaction(bs58.decode(ret.signed), { skipPreflight: false, maxRetries: 5 });
+          } catch (e) {
+            // Sent twice (for example after a reload) is fine; anything else is the real reason it failed.
+            const msg = (e as Error).message || "";
+            if (!/already been processed/i.test(msg)) {
+              const logs = (e as { logs?: string[] }).logs ?? (await (e as { getLogs?: (c: unknown) => Promise<string[]> }).getLogs?.(connection).catch(() => undefined));
+              const error = explain(msg, logs);
+              setR({ ...ret, signature: undefined });
+              setFail(error);
+              return finish(false, error, undefined);
             }
-            return sigs[i] ? confirm(connection, sigs[i], 90_000).then(() => true, () => false) : false;
-          }),
-        );
-        const ok = results.filter(Boolean).length;
-        setMany({ ok, total });
-        publishDone(ret, ok > 0, ok ? undefined : "Solana didn't confirm them.");
-        return setState(ok ? "done" : "failed");
-      }
-      if (ret.signed) {
-        try {
-          await connection.sendRawTransaction(bs58.decode(ret.signed), { skipPreflight: false, maxRetries: 5 });
-        } catch (e) {
-          // Sent twice (for example after a reload) is fine; anything else is the real reason it failed.
-          const msg = (e as Error).message || "";
-          if (!/already been processed/i.test(msg)) {
-            const logs = (e as { logs?: string[] }).logs ?? (await (e as { getLogs?: (c: unknown) => Promise<string[]> }).getLogs?.(connection).catch(() => undefined));
-            const error = explain(msg, logs);
-            setR({ ...ret, signature: undefined, error });
-            publishDone({ ...ret, signature: undefined }, false, error);
-            return;
           }
         }
-      }
-      if (ret.error) return publishDone(ret, false, `${ret.wallet} didn't sign it: ${ret.error}`);
-      if (!ret.signature) {
-        publishDone(ret, false, "The wallet sent nothing back.");
-        return setState("failed");
-      }
-      await confirm(connection, ret.signature, 90_000).then(
-        () => {
-          setState("done");
-          publishDone(ret, true);
-        },
-        () => {
+        if (!ret.signature) {
           setState("failed");
-          publishDone(ret, false, "Solana hasn't confirmed it yet.");
-        },
-      );
-    })();
+          return finish(false, "The wallet sent nothing back.");
+        }
+        await confirm(connection, ret.signature, 90_000).then(
+          () => {
+            setState("done");
+            finish(true);
+          },
+          () => {
+            setState("failed");
+            finish(false, "Solana hasn't confirmed it yet.");
+          },
+        );
+      } finally {
+        running = false;
+      }
+    }
+    run();
+    const onVis = () => run();
+    window.addEventListener(HANDOFF_FAILED, onVis);
+    window.addEventListener("focus", onVis);
+    window.addEventListener("pageshow", onVis);
+    window.addEventListener("storage", onVis);
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      window.removeEventListener(HANDOFF_FAILED, onVis);
+      window.removeEventListener("focus", onVis);
+      window.removeEventListener("pageshow", onVis);
+      window.removeEventListener("storage", onVis);
+      document.removeEventListener("visibilitychange", onVis);
+    };
   }, [connection]);
+  const leaving = useSyncExternalStore(
+    (cb) => {
+      window.addEventListener(HANDOFF_FAILED, cb);
+      return () => window.removeEventListener(HANDOFF_FAILED, cb);
+    },
+    isHandingOff,
+    () => false,
+  );
+  // The wallet opened this tab and it's closing itself: cover it so nothing flashes.
+  if (leaving)
+    return (
+      <div className="fixed inset-0 z-[60] flex items-center justify-center bg-paper px-8 text-center">
+        <p className="text-[17px] font-semibold text-ink">Approved. Taking you back to Parachute…</p>
+      </div>
+    );
   if (!r) return null;
   const what = r.label ?? "Your transaction";
   return (
@@ -260,14 +311,16 @@ export function PhoneReturnNotice() {
       <div className="rounded-2xl bg-surface px-4 py-3 text-sm">
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
-          {r.error ? (
+          {fail ? (
+            <p className="text-ink">{fail}</p>
+          ) : r.error ? (
             <>
-              <p className="text-ink">{r.error.startsWith("Solana") ? r.error : <>{r.wallet} didn&apos;t sign it: {r.error}</>}</p>
-              {!r.error.startsWith("Solana") && (
-                <p className="mt-1 text-xs text-ink-2">
-                  If {r.wallet} said it couldn&apos;t simulate the request, check that its Testnet Mode is set to Solana Devnet, then tap Buy again.
-                </p>
-              )}
+              <p className="text-ink">
+                {r.wallet} didn&apos;t sign it: {r.error}
+              </p>
+              <p className="mt-1 text-xs text-ink-2">
+                If {r.wallet} said it couldn&apos;t simulate the request, check that its Testnet Mode is set to Solana Devnet, then try again.
+              </p>
             </>
           ) : state === "checking" ? (
             <p className="text-ink">{r.wallet} sent it. Waiting for Solana to confirm…</p>

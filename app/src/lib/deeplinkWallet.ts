@@ -66,10 +66,40 @@ export const WAITING_KEY = "parachute:waiting";
 export const TX_DONE_KEY = "parachute:tx-done";
 export const TX_FINISHED_EVENT = "parachute:tx-finished";
 export type TxDone = { wallet: string; label?: string; signature?: string; ok: boolean; error?: string; at: number };
+// When this tab leaves for the wallet it notes the time where every tab can read it. The tab the
+// wallet opens on the way back sees that note and closes itself, so you land back in this tab and
+// this tab finishes the job: one Parachute tab, however many times you approve.
+const LEFT_KEY = "parachute:left-for-wallet";
+export const HANDOFF_FAILED = "parachute:handoff-failed";
+let handingOff = false;
+/** True for a moment in a tab the wallet opened, while it tries to close itself. */
+export const isHandingOff = () => handingOff;
 function markWaiting() {
   try {
     sessionStorage.setItem(WAITING_KEY, String(Date.now()));
+    localStorage.setItem(LEFT_KEY, String(Date.now()));
   } catch {}
+}
+function tryHandoff(sameTab: boolean) {
+  let left = 0;
+  try {
+    left = Number(localStorage.getItem(LEFT_KEY) || 0);
+    localStorage.removeItem(LEFT_KEY);
+  } catch {}
+  // Only a brand-new tab the wallet opened (nothing to go back to in it) closes itself, and only
+  // when a Parachute tab just sent you to the wallet. Safari allows a script to close such a tab.
+  if (sameTab || !left || Date.now() - left > 15 * 60_000 || window.history.length > 1) return;
+  handingOff = true;
+  setTimeout(() => {
+    try {
+      window.close();
+    } catch {}
+  }, 80);
+  // Still here: the browser kept the tab open, so this tab does the work instead.
+  setTimeout(() => {
+    handingOff = false;
+    window.dispatchEvent(new Event(HANDOFF_FAILED));
+  }, 1200);
 }
 
 /** True on an iPhone/iPad/Android browser that has no wallet built in (not a wallet's own browser). */
@@ -132,8 +162,10 @@ function handleReturn() {
   const q = new URLSearchParams(window.location.search);
   const tag = q.get(RET);
   if (!tag) return;
-  // Came back to the same tab: this tab handles the result itself.
+  // Came back to the same tab (it still has its own waiting note): this tab handles the result.
+  let sameTab = false;
   try {
+    sameTab = !!sessionStorage.getItem(WAITING_KEY);
     sessionStorage.removeItem(WAITING_KEY);
   } catch {}
   const [kind, what] = tag.split("-") as [Kind, string];
@@ -178,6 +210,7 @@ function handleReturn() {
     if (what === "tx" || what === "txs") store.set(RETURNED_TX_KEY, { wallet: CFG[kind].name, error: (e as Error).message, at: Date.now() } satisfies ReturnedTx);
   } finally {
     cleanUrl();
+    tryHandoff(sameTab);
   }
 }
 
@@ -204,6 +237,15 @@ class DeeplinkWalletAdapter extends BaseWalletAdapter {
     this.url = CFG[kind].url;
     this.icon = CFG[kind].icon;
     handleReturn();
+    // The connect finished in the tab the wallet opened (which then closed): pick up the session here.
+    if (typeof window !== "undefined") {
+      const pick = () => {
+        if (!this.publicKey && this.connecting && this.restore()) this.connecting = false;
+      };
+      window.addEventListener("storage", (e) => e.key === sessionKey(kind) && pick());
+      window.addEventListener("focus", pick);
+      document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && pick());
+    }
     // Shown only in a phone browser with no wallet in it. On a computer the browser extension
     // (Wallet Standard) is used; inside a wallet's own browser, its built-in wallet is used.
     this.readyState = isPlainPhoneBrowser() && isIOS() ? WalletReadyState.Loadable : WalletReadyState.Unsupported;
@@ -228,6 +270,7 @@ class DeeplinkWalletAdapter extends BaseWalletAdapter {
     this.connecting = true;
     const kp = nacl.box.keyPair();
     store.set(pendingKey(this.kind), { dappSecret: bs58.encode(kp.secretKey) });
+    markWaiting();
     open(this.kind, "connect", {
       app_url: window.location.origin,
       dapp_encryption_public_key: bs58.encode(kp.publicKey),

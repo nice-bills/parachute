@@ -1,4 +1,5 @@
 "use client";
+import Dock from "@/components/Dock";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
@@ -199,7 +200,7 @@ export default function Buy() {
   ) : null;
 
   return (
-    <div className="space-y-4 pb-[calc(9rem+env(safe-area-inset-bottom))] md:space-y-5 lg:pb-0">
+    <div className="space-y-4 md:space-y-5">
       <PageHead
         eyebrow="Buy · devnet"
         title="Buy a token with a floor under it."
@@ -319,8 +320,7 @@ export default function Buy() {
       )}
 
       {data && (
-        <div className="fixed inset-x-3 bottom-[calc(5.4rem+env(safe-area-inset-bottom))] z-20 lg:hidden">
-          <div className="dark-panel space-y-2 rounded-[30px] border border-line p-2 shadow-[0_-10px_30px_rgb(0_0_0/0.55)]">
+        <Dock>
             {f?.ok && !tooSmall ? (
               <p className="truncate px-3 pt-1 text-[13px] text-ink-2 num">
                 {tokens(data.swap.outTokens)} {sym} · paid up to <span className="font-bold text-accent">{fmtUsd(f.back, 0)}</span> if it falls {floorPct}%
@@ -331,8 +331,7 @@ export default function Buy() {
             {(f?.ok && !tooSmall) || !publicKey ? action : null}
             {busy && <p className="truncate px-3 pb-1 text-xs text-ink-2">{busy}</p>}
             {err && !busy && <p className="px-3 pb-1 text-xs leading-snug text-bad">{err}</p>}
-          </div>
-        </div>
+        </Dock>
       )}
     </div>
   );
