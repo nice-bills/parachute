@@ -45,6 +45,7 @@ export default function Back() {
   const [usdcMint, setUsdcMint] = useState<string | null>(null);
   const [funds, setFunds] = useState<{ sol: number; usdc: number } | null>(null);
   const [offers, setOffers] = useState<Offer[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [focus, setFocus] = useState<string | null>(null);
   const [now, setNow] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
@@ -69,6 +70,7 @@ export default function Back() {
     const w = publicKey ? `wallet=${publicKey.toBase58()}` : "";
     const r = await fetch(`/api/backings?${w}`).then((r) => r.json()).catch(() => null);
     if (r?.backings) setOffers(r.backings);
+    setLoaded(true);
     setNow(Date.now());
   }, [publicKey]);
   const loadFunds = useCallback(async () => {
@@ -275,7 +277,8 @@ export default function Back() {
 
       {started && focused && <p className="px-2 text-sm text-ink-2">Your offer is live. Share this link so your buyers can claim.</p>}
       {focused && <OfferCard o={focused} big />}
-      {focus && !focused && offers.length > 0 && <p className="card p-6 text-center text-sm text-ink-3">That offer wasn&apos;t found. It may have closed.</p>}
+      {focus && !focused && !loaded && <p className="card p-6 text-center text-sm text-ink-3">Loading the offer…</p>}
+      {focus && !focused && loaded && <p className="card p-6 text-center text-sm text-ink-3">That offer wasn&apos;t found. It may have closed.</p>}
 
       <section className="card space-y-4">
         <h2 className="text-[17px] font-bold text-ink">Start an offer for your token</h2>
@@ -347,7 +350,7 @@ export default function Back() {
           ))}
         </section>
       )}
-      {!offers.length && !focus && <p className="card p-8 text-center text-sm text-ink-3">No offers yet. Start the first one above.</p>}
+      {loaded && !offers.length && !focus && <p className="card p-8 text-center text-sm text-ink-3">No offers yet. Start the first one above.</p>}
 
       <p className="px-2 text-xs text-ink-3">
         The money sits in the Parachute program on Solana, not with us. Each claim is priced from fresh CoinGecko data, and the program checks it matches the offer&apos;s
