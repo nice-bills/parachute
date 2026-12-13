@@ -7,6 +7,7 @@ import { connection, usdcMint } from "@/lib/server/chain";
 import { oracle } from "@/lib/server/oracle";
 import { ed25519Ix, buyPolicyIx } from "@/lib/onchain";
 import { ACTION_HEADERS, json } from "@/lib/server/actions";
+import { siteOrigin } from "@/lib/server/origin";
 
 // A Blink: buy Parachute cover straight from a post. GET describes it, POST returns
 // the transaction for the wallet to sign. Devnet, test USDC: if the wallet has too
@@ -27,11 +28,11 @@ export async function GET(req: Request) {
     const t = await quotesFor(token);
     const q = t.quotes.find((x) => x.tenor === days && x.layer === floor)!;
     const sym = t.coin.symbol.toUpperCase();
-    const base = `${u.origin}/api/actions/cover?token=${encodeURIComponent(t.coin.id)}&days=${days}`;
+    const base = `${siteOrigin(req)}/api/actions/cover?token=${encodeURIComponent(t.coin.id)}&days=${days}`;
     const ends = new Date(Date.now() + days * 86_400_000).toLocaleDateString("en", { month: "short", day: "numeric" });
     return json({
       type: "action",
-      icon: `${u.origin}/blink-icon.png`,
+      icon: `${siteOrigin(req)}/blink-icon.png`,
       title: `Protect your ${sym} for ${days === 7 ? "7 days" : "1 day"}`,
       description: q.ok
         ? `If ${sym} falls more than ${FLOORS[floor]}% by ${ends}, you get paid in USDC. ${usd(q.rate * 1000)} per $1,000 today, priced from a year of CoinGecko prices. Solana devnet, test USDC.`

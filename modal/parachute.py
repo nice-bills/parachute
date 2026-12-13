@@ -23,6 +23,8 @@ PUBLIC_ENV = {
     "NEXT_PUBLIC_USDC_MINT": "izygPxKQoRD3HCoJew5pxfxheBMkdW656815NCHiFaD",
     # Where the app keeps what should outlast a restart (the Explore table).
     "DATA_DIR": "/data",
+    # The public address Blinks and cover tokens link to (a Render rewrite to this app).
+    "SITE_URL": "https://getparachute.onrender.com",
 }
 
 image = (

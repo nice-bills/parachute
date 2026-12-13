@@ -41,7 +41,7 @@ pub const SETTLE_LEN: usize = 104;
 /// A sell-back message is 16 + 32 + 32 + 8 + 16 + 8 = 112 bytes.
 pub const SALE_LEN: usize = 112;
 /// Where a cover token's name, picture and terms are served from.
-pub const COVER_URI: &str = "https://parachute-4h2v.onrender.com/api/cover/";
+pub const COVER_URI: &str = "https://getparachute.onrender.com/api/cover/";
 
 #[program]
 pub mod parachute {

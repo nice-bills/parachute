@@ -6,6 +6,8 @@ It works like travel insurance, but for a token you're holding this week.
 
 ![Buying a floor on BONK](docs/screenshots/cover.png)
 
+**Try it:** https://getparachute.onrender.com
+
 *Data by [CoinGecko API](https://www.coingecko.com/en/api). Runs on Solana devnet with test USDC.*
 
 ---
@@ -88,7 +90,7 @@ In CoinGecko's daily prices for the past year, **62 of 83 volatile Solana tokens
 | Price signer (oracle, hosted) | [`9YsWtzHyMBdDsbiRb6wSQL81XqR3yxkXUmNUVWdbqWqG`](https://explorer.solana.com/address/9YsWtzHyMBdDsbiRb6wSQL81XqR3yxkXUmNUVWdbqWqG?cluster=devnet) |
 
 - Program source: [`program/programs/parachute/src/lib.rs`](program/programs/parachute/src/lib.rs).
-- [`program/deploy/parachute.so`](program/deploy/parachute.so) is byte-for-byte the deployed program. `solana program dump -u devnet 4YkSwpGscvPzYvd7ghuKXaEc6tqg7K9y8MKfX5sKtSNP out.so && sha256sum out.so program/deploy/parachute.so` prints `b5a09837e56eac39a49c47e34a0f39a9015dc755cc95cc2d9f45e8efd55593a4` for both.
+- [`program/deploy/parachute.so`](program/deploy/parachute.so) is byte-for-byte the deployed program. `solana program dump -u devnet 4YkSwpGscvPzYvd7ghuKXaEc6tqg7K9y8MKfX5sKtSNP out.so && sha256sum out.so program/deploy/parachute.so` prints `2c320c4d4f260941974ebc579e411246fa9decf4e91303703b2df243bea7783c` for both.
 - Public addresses are also in [`deploy.devnet.json`](deploy.devnet.json).
 
 ---
@@ -179,7 +181,7 @@ Then `npm run dev`, set your wallet to the local network, press **Get test USDC*
 
 ### 3. Host it always on (Modal)
 
-[`modal/parachute.py`](modal/parachute.py) builds the app into a container and keeps one copy running, so there is no warm-up. It reads its secrets from a Modal secret named `parachute` (`ORACLE_SEED`, `SITE_PASSWORD`, `COINGECKO_API_KEY`) and keeps the Explore table on a Modal Volume. That one running copy also settles ended covers and renews auto-renewing ones every few minutes.
+[`modal/parachute.py`](modal/parachute.py) builds the app into a container and keeps one copy running, so there is no warm-up. It reads its secrets from a Modal secret named `parachute` (`ORACLE_SEED`, `SITE_PASSWORD`, `COINGECKO_API_KEY`) and keeps the Explore table on a Modal Volume. `SITE_URL` sets the address that Blinks and cover tokens link to; the live site uses https://getparachute.onrender.com, a Render rewrite to the Modal app. That one running copy also settles ended covers and renews auto-renewing ones every few minutes.
 
 ```bash
 pip install modal

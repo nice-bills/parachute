@@ -3,6 +3,7 @@ import { PublicKey } from "@solana/web3.js";
 import { connection } from "@/lib/server/chain";
 import { coinByMint } from "@/lib/coingecko";
 import { decodePolicy, STATUS, u128ToPrice } from "@/lib/onchain";
+import { siteOrigin } from "@/lib/server/origin";
 
 // What a wallet shows for a cover token: its name, picture and terms, read from the policy on
 // Solana. The token's onchain metadata points here.
@@ -23,7 +24,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ policy: string 
   const p = decodePolicy(acc.data);
   const ref = await coinByMint(p.coveredMint.toBase58()).catch(() => null);
   const sym = ref?.symbol?.toUpperCase() ?? "token";
-  const origin = new URL(req.url).origin;
+  const origin = siteOrigin(req);
   const ends = new Date(Number(p.expiry) * 1000).toISOString().slice(0, 16).replace("T", " ") + " UTC";
   const floor = u128ToPrice(p.floor);
   return NextResponse.json(
