@@ -90,7 +90,7 @@ In CoinGecko's daily prices for the past year, **62 of 83 volatile Solana tokens
 | Price signer (oracle, hosted) | [`9YsWtzHyMBdDsbiRb6wSQL81XqR3yxkXUmNUVWdbqWqG`](https://explorer.solana.com/address/9YsWtzHyMBdDsbiRb6wSQL81XqR3yxkXUmNUVWdbqWqG?cluster=devnet) |
 
 - Program source: [`program/programs/parachute/src/lib.rs`](program/programs/parachute/src/lib.rs).
-- [`program/deploy/parachute.so`](program/deploy/parachute.so) is byte-for-byte the deployed program. `solana program dump -u devnet 4YkSwpGscvPzYvd7ghuKXaEc6tqg7K9y8MKfX5sKtSNP out.so && sha256sum out.so program/deploy/parachute.so` prints `2c320c4d4f260941974ebc579e411246fa9decf4e91303703b2df243bea7783c` for both.
+- [`program/deploy/parachute.so`](program/deploy/parachute.so) is byte-for-byte the deployed program. `solana program dump -u devnet 4YkSwpGscvPzYvd7ghuKXaEc6tqg7K9y8MKfX5sKtSNP out.so && sha256sum out.so program/deploy/parachute.so` prints `c60e53249f9274f9ca0e1b22610d240aad7fc92944b14e273e5ea675b9c77bc7` for both.
 - Public addresses are also in [`deploy.devnet.json`](deploy.devnet.json).
 
 ---

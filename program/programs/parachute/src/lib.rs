@@ -729,6 +729,146 @@ pub mod parachute {
         Ok(())
     }
 
+    /// A token's creator (or anyone) puts USDC aside so the token's buyers get a free floor.
+    /// Each wallet can claim one cover of `cover_per_wallet` while the offer is open; the
+    /// money stays locked until `open_days` have passed, then the rest can go back.
+    pub fn create_backing(
+        ctx: Context<CreateBacking>,
+        backing_id: u64,
+        cover_per_wallet: u64,
+        floor_bps: u16,
+        tenor_days: u16,
+        max_premium: u64,
+        open_days: u16,
+        budget: u64,
+    ) -> Result<()> {
+        require!(cover_per_wallet > 0 && max_premium > 0, ParachuteError::BadParam);
+        require!((5_000..=9_900).contains(&floor_bps), ParachuteError::BadParam);
+        require!((1..=30).contains(&tenor_days), ParachuteError::BadParam);
+        require!((1..=30).contains(&open_days), ParachuteError::BadParam);
+        require!(budget >= max_premium, ParachuteError::BadParam);
+        token::transfer(
+            CpiContext::new(
+                ctx.accounts.token_program.to_account_info(),
+                Transfer {
+                    from: ctx.accounts.creator_usdc.to_account_info(),
+                    to: ctx.accounts.escrow.to_account_info(),
+                    authority: ctx.accounts.creator.to_account_info(),
+                },
+            ),
+            budget,
+        )?;
+        let b = &mut ctx.accounts.backing;
+        b.creator = ctx.accounts.creator.key();
+        b.backing_id = backing_id;
+        b.covered_mint = ctx.accounts.covered_mint.key();
+        b.cover_per_wallet = cover_per_wallet;
+        b.floor_bps = floor_bps;
+        b.tenor_secs = tenor_days as i64 * 86_400;
+        b.max_premium = max_premium;
+        b.ends_at = Clock::get()?.unix_timestamp + open_days as i64 * 86_400;
+        b.budget = budget;
+        b.spent = 0;
+        b.claims = 0;
+        b.bump = ctx.bumps.backing;
+        b.escrow_bump = ctx.bumps.escrow;
+        emit!(BackingStarted { backing: b.key(), creator: b.creator, covered_mint: b.covered_mint, cover_per_wallet, budget, ends_at: b.ends_at });
+        Ok(())
+    }
+
+    /// Claim a free floor from a backing: one per wallet, while it is open. The quote is
+    /// signed by the oracle for this wallet and must match the backing's terms; the
+    /// premium comes out of the backing, signed by the backing itself.
+    pub fn claim_backed_cover(ctx: Context<ClaimBackedCover>, q: Quote) -> Result<()> {
+        let now = Clock::get()?.unix_timestamp;
+        let b = &ctx.accounts.backing;
+        require!(now < b.ends_at, ParachuteError::BackingClosed);
+        require!(q.buyer == ctx.accounts.buyer.key(), ParachuteError::WrongBuyer);
+        require!(q.covered_mint == b.covered_mint, ParachuteError::WrongMint);
+        require!(q.cover == b.cover_per_wallet, ParachuteError::PlanTerms);
+        require!(q.expiry.checked_sub(q.start) == Some(b.tenor_secs), ParachuteError::PlanTerms);
+        require!(q.premium <= b.max_premium, ParachuteError::PlanTooDear);
+        check_quote(&q, now)?;
+        let got_bps = (q.floor.checked_mul(10_000).ok_or(ParachuteError::Math)? / q.s0) as i64;
+        require!((got_bps - b.floor_bps as i64).abs() <= 1, ParachuteError::PlanTerms);
+        require!(ctx.accounts.escrow.amount >= q.premium, ParachuteError::BackingEmpty);
+
+        let msg = q.to_bytes();
+        verify_ed25519_prev(&ctx.accounts.ix_sysvar, &ctx.accounts.config.oracle, &msg)?;
+        let max_payout = reserve_cover(&mut ctx.accounts.config, ctx.accounts.vault.amount, &q)?;
+
+        let creator = b.creator;
+        let id = b.backing_id.to_le_bytes();
+        let seeds: &[&[u8]] = &[b"backing", creator.as_ref(), &id, &[b.bump]];
+        token::transfer(
+            CpiContext::new_with_signer(
+                ctx.accounts.token_program.to_account_info(),
+                Transfer {
+                    from: ctx.accounts.escrow.to_account_info(),
+                    to: ctx.accounts.vault.to_account_info(),
+                    authority: ctx.accounts.backing.to_account_info(),
+                },
+                &[seeds],
+            ),
+            q.premium,
+        )?;
+
+        let policy_key = ctx.accounts.policy.key();
+        write_policy(&mut ctx.accounts.policy, &q, max_payout, ctx.bumps.policy);
+        ctx.accounts.claim.bump = ctx.bumps.claim;
+        ctx.accounts.claim.policy = policy_key;
+        let b = &mut ctx.accounts.backing;
+        b.claims = b.claims.saturating_add(1);
+        b.spent = b.spent.saturating_add(q.premium);
+        emit!(PolicySold {
+            policy: policy_key,
+            owner: q.buyer,
+            covered_mint: q.covered_mint,
+            cover: q.cover,
+            premium: q.premium,
+            max_payout,
+            expiry: q.expiry,
+        });
+        emit!(BackedCoverClaimed { backing: b.key(), policy: policy_key, buyer: q.buyer, premium: q.premium });
+        Ok(())
+    }
+
+    /// Once a backing's offer has ended, what is left goes back to its creator and the
+    /// accounts close with their rent. Covers already claimed keep running.
+    pub fn close_backing(ctx: Context<CloseBacking>) -> Result<()> {
+        let b = &ctx.accounts.backing;
+        require!(Clock::get()?.unix_timestamp >= b.ends_at, ParachuteError::BackingStillOpen);
+        let creator = b.creator;
+        let id = b.backing_id.to_le_bytes();
+        let seeds: &[&[u8]] = &[b"backing", creator.as_ref(), &id, &[b.bump]];
+        let left = ctx.accounts.escrow.amount;
+        if left > 0 {
+            token::transfer(
+                CpiContext::new_with_signer(
+                    ctx.accounts.token_program.to_account_info(),
+                    Transfer {
+                        from: ctx.accounts.escrow.to_account_info(),
+                        to: ctx.accounts.creator_usdc.to_account_info(),
+                        authority: ctx.accounts.backing.to_account_info(),
+                    },
+                    &[seeds],
+                ),
+                left,
+            )?;
+        }
+        token::close_account(CpiContext::new_with_signer(
+            ctx.accounts.token_program.to_account_info(),
+            token::CloseAccount {
+                account: ctx.accounts.escrow.to_account_info(),
+                destination: ctx.accounts.creator.to_account_info(),
+                authority: ctx.accounts.backing.to_account_info(),
+            },
+            &[seeds],
+        ))?;
+        emit!(BackingClosed { backing: ctx.accounts.backing.key(), creator, refunded: left, claims: ctx.accounts.backing.claims });
+        Ok(())
+    }
+
     /// Take a cover token off sale. Only the seller can, and the rent comes back to them.
     pub fn cancel_listing(_ctx: Context<CancelListing>) -> Result<()> {
         Ok(())
@@ -1185,6 +1325,111 @@ pub struct StopPlan<'info> {
     pub token_program: Program<'info, Token>,
 }
 
+#[account]
+#[derive(InitSpace)]
+pub struct Backing {
+    pub creator: Pubkey,
+    pub backing_id: u64,
+    pub covered_mint: Pubkey,
+    pub cover_per_wallet: u64,
+    /// The floor as a share of the price when each cover starts, in basis points.
+    pub floor_bps: u16,
+    pub tenor_secs: i64,
+    /// The most one wallet's cover may cost the backing.
+    pub max_premium: u64,
+    /// After this, no more claims, and the creator can take the rest back.
+    pub ends_at: i64,
+    pub budget: u64,
+    pub spent: u64,
+    pub claims: u32,
+    pub bump: u8,
+    pub escrow_bump: u8,
+}
+
+/// One per wallet per backing: its existence is the "already claimed" mark.
+#[account]
+#[derive(InitSpace)]
+pub struct BackedClaim {
+    pub policy: Pubkey,
+    pub bump: u8,
+}
+
+#[derive(Accounts)]
+#[instruction(backing_id: u64)]
+pub struct CreateBacking<'info> {
+    #[account(mut)]
+    pub creator: Signer<'info>,
+    #[account(seeds = [b"config"], bump = config.bump)]
+    pub config: Account<'info, Config>,
+    #[account(address = config.usdc_mint)]
+    pub usdc_mint: Account<'info, Mint>,
+    /// CHECK: only its address is kept; every claim's quote must name it.
+    pub covered_mint: UncheckedAccount<'info>,
+    #[account(
+        init, payer = creator, space = 8 + Backing::INIT_SPACE,
+        seeds = [b"backing", creator.key().as_ref(), backing_id.to_le_bytes().as_ref()], bump
+    )]
+    pub backing: Account<'info, Backing>,
+    #[account(
+        init, payer = creator, seeds = [b"backing_escrow", backing.key().as_ref()], bump,
+        token::mint = usdc_mint, token::authority = backing
+    )]
+    pub escrow: Account<'info, TokenAccount>,
+    #[account(mut, token::mint = config.usdc_mint, token::authority = creator)]
+    pub creator_usdc: Account<'info, TokenAccount>,
+    pub token_program: Program<'info, Token>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+#[instruction(q: Quote)]
+pub struct ClaimBackedCover<'info> {
+    /// The wallet getting the free floor; it pays only the new accounts' rent.
+    #[account(mut)]
+    pub buyer: Signer<'info>,
+    #[account(mut, seeds = [b"backing", backing.creator.as_ref(), backing.backing_id.to_le_bytes().as_ref()], bump = backing.bump)]
+    pub backing: Account<'info, Backing>,
+    #[account(mut, seeds = [b"backing_escrow", backing.key().as_ref()], bump = backing.escrow_bump)]
+    pub escrow: Account<'info, TokenAccount>,
+    #[account(
+        init, payer = buyer, space = 8 + BackedClaim::INIT_SPACE,
+        seeds = [b"backed", backing.key().as_ref(), buyer.key().as_ref()], bump
+    )]
+    pub claim: Account<'info, BackedClaim>,
+    #[account(mut, seeds = [b"config"], bump = config.bump)]
+    pub config: Account<'info, Config>,
+    #[account(mut, address = config.vault)]
+    pub vault: Account<'info, TokenAccount>,
+    #[account(
+        init, payer = buyer, space = 8 + Policy::INIT_SPACE,
+        seeds = [b"policy", q.policy_id.to_le_bytes().as_ref()], bump
+    )]
+    pub policy: Account<'info, Policy>,
+    /// CHECK: the instructions sysvar, checked by address.
+    #[account(address = ix_sysvar::ID)]
+    pub ix_sysvar: UncheckedAccount<'info>,
+    pub token_program: Program<'info, Token>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct CloseBacking<'info> {
+    #[account(mut)]
+    pub creator: Signer<'info>,
+    #[account(
+        mut, close = creator, has_one = creator,
+        seeds = [b"backing", creator.key().as_ref(), backing.backing_id.to_le_bytes().as_ref()], bump = backing.bump
+    )]
+    pub backing: Account<'info, Backing>,
+    #[account(mut, seeds = [b"backing_escrow", backing.key().as_ref()], bump = backing.escrow_bump)]
+    pub escrow: Account<'info, TokenAccount>,
+    #[account(seeds = [b"config"], bump = config.bump)]
+    pub config: Account<'info, Config>,
+    #[account(mut, token::mint = config.usdc_mint, token::authority = creator)]
+    pub creator_usdc: Account<'info, TokenAccount>,
+    pub token_program: Program<'info, Token>,
+}
+
 #[derive(Accounts)]
 #[instruction(q: Quote)]
 pub struct BuyPolicy<'info> {
@@ -1492,6 +1737,32 @@ pub struct PublishIndex<'info> {
 // ---------- events and errors ----------
 
 #[event]
+pub struct BackingStarted {
+    pub backing: Pubkey,
+    pub creator: Pubkey,
+    pub covered_mint: Pubkey,
+    pub cover_per_wallet: u64,
+    pub budget: u64,
+    pub ends_at: i64,
+}
+
+#[event]
+pub struct BackedCoverClaimed {
+    pub backing: Pubkey,
+    pub policy: Pubkey,
+    pub buyer: Pubkey,
+    pub premium: u64,
+}
+
+#[event]
+pub struct BackingClosed {
+    pub backing: Pubkey,
+    pub creator: Pubkey,
+    pub refunded: u64,
+    pub claims: u32,
+}
+
+#[event]
 pub struct PlanStarted {
     pub plan: Pubkey,
     pub owner: Pubkey,
@@ -1631,6 +1902,12 @@ pub enum ParachuteError {
     PlanTooDear,
     #[msg("This plan's budget has run out")]
     PlanEmpty,
+    #[msg("This free-floor offer has ended")]
+    BackingClosed,
+    #[msg("This free-floor offer has no money left")]
+    BackingEmpty,
+    #[msg("This free-floor offer is still open")]
+    BackingStillOpen,
 }
 
 #[cfg(test)]

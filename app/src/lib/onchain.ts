@@ -405,3 +405,56 @@ export function decodePlan(d: Uint8Array) {
     bump: r.u8(), escrowBump: r.u8(),
   };
 }
+
+// ---- Creator-backed floors: a creator puts USDC aside, each wallet claims one free floor. ----
+
+export const backingPda = (creator: PublicKey, backingId: bigint) => pda(enc.encode("backing"), creator.toBytes(), u64(backingId));
+export const backingEscrowPda = (backing: PublicKey) => pda(enc.encode("backing_escrow"), backing.toBytes());
+export const backedClaimPda = (backing: PublicKey, buyer: PublicKey) => pda(enc.encode("backed"), backing.toBytes(), buyer.toBytes());
+
+export type BackingTerms = {
+  backingId: bigint; coveredMint: PublicKey; coverPerWallet: bigint; floorBps: number; tenorDays: number; maxPremium: bigint; openDays: number; budget: bigint;
+};
+
+export function createBackingIx(creator: PublicKey, t: BackingTerms, usdcMint: PublicKey, creatorUsdc: PublicKey) {
+  const backing = backingPda(creator, t.backingId);
+  return new TransactionInstruction({
+    programId: PROGRAM_ID,
+    keys: [
+      meta(creator, true, true), meta(configPda()), meta(usdcMint), meta(t.coveredMint), meta(backing, true), meta(backingEscrowPda(backing), true),
+      meta(creatorUsdc, true), meta(TOKEN_PROGRAM_ID), meta(SystemProgram.programId),
+    ],
+    data: Buffer.from(concat(disc("create_backing"), u64(t.backingId), u64(t.coverPerWallet), u16(t.floorBps), u16(t.tenorDays), u64(t.maxPremium), u16(t.openDays), u64(t.budget))),
+  });
+}
+
+export function claimBackedCoverIx(backing: PublicKey, q: Quote) {
+  return new TransactionInstruction({
+    programId: PROGRAM_ID,
+    keys: [
+      meta(q.buyer, true, true), meta(backing, true), meta(backingEscrowPda(backing), true), meta(backedClaimPda(backing, q.buyer), true),
+      meta(configPda(), true), meta(vaultPda(), true), meta(policyPda(q.policyId), true), meta(SYSVAR_INSTRUCTIONS_PUBKEY),
+      meta(TOKEN_PROGRAM_ID), meta(SystemProgram.programId),
+    ],
+    data: Buffer.from(concat(disc("claim_backed_cover"), quoteBody(q))),
+  });
+}
+
+export function closeBackingIx(creator: PublicKey, backing: PublicKey, creatorUsdc: PublicKey) {
+  return new TransactionInstruction({
+    programId: PROGRAM_ID,
+    keys: [meta(creator, true, true), meta(backing, true), meta(backingEscrowPda(backing), true), meta(configPda()), meta(creatorUsdc, true), meta(TOKEN_PROGRAM_ID)],
+    data: Buffer.from(disc("close_backing")),
+  });
+}
+
+export const BACKING_DISC = () => accDisc("Backing");
+export type Backing = ReturnType<typeof decodeBacking>;
+export function decodeBacking(d: Uint8Array) {
+  if (!same(d.slice(0, 8), accDisc("Backing"))) throw new Error("not a Backing account");
+  const r = new R(d);
+  return {
+    creator: r.pk(), backingId: r.u64(), coveredMint: r.pk(), coverPerWallet: r.u64(), floorBps: r.u16(), tenorSecs: r.i64(),
+    maxPremium: r.u64(), endsAt: r.i64(), budget: r.u64(), spent: r.u64(), claims: r.u32(), bump: r.u8(), escrowBump: r.u8(),
+  };
+}

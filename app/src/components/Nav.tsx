@@ -26,6 +26,7 @@ const TABS: [string, string, ReactNode, boolean][] = [
 /** Everything else, behind More. */
 const MORE: [string, string, string][] = [
   ["/wallet", "Wallet", "Cover everything you hold"],
+  ["/back", "Free floors", "Teams pay for their buyers' floors"],
   ["/vault", "Vault", "Put in USDC, earn the premiums"],
   ["/explore", "Markets", "Every token and its floor prices"],
   ["/report", "This week", "What crashed and what paid"],
