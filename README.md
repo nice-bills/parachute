@@ -177,6 +177,18 @@ NEXT_PUBLIC_USDC_MINT=<usdcMint from ../deploy.local.json>
 
 Then `npm run dev`, set your wallet to the local network, press **Get test USDC**, and buy a floor.
 
+### 3. Host it always on (Modal)
+
+[`modal/parachute.py`](modal/parachute.py) builds the app into a container and keeps one copy running, so there is no warm-up. It reads its secrets from a Modal secret named `parachute` (`ORACLE_SEED`, `SITE_PASSWORD`, `COINGECKO_API_KEY`) and keeps the Explore table on a Modal Volume. That one running copy also settles ended covers and renews auto-renewing ones every few minutes.
+
+```bash
+pip install modal
+modal setup                      # signs in through the browser
+modal deploy modal/parachute.py  # prints the site's address
+```
+
+[`.github/workflows/modal.yml`](.github/workflows/modal.yml) redeploys on every push to `main` once `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET` are saved in the repo's Actions secrets.
+
 ### Other commands
 
 | Command | What it does |

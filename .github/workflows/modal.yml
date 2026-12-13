@@ -1,0 +1,33 @@
+# Deploys the site to Modal on every push to main, once a Modal token is saved in this
+# repo's Actions secrets (MODAL_TOKEN_ID and MODAL_TOKEN_SECRET). Without them it does nothing.
+name: Deploy to Modal
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: modal-deploy
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - name: Skip when no Modal token is set
+        if: env.MODAL_TOKEN_ID == ''
+        run: echo "No Modal token in this repo's secrets, so nothing to deploy."
+      - uses: actions/checkout@v4
+        if: env.MODAL_TOKEN_ID != ''
+      - uses: actions/setup-python@v5
+        if: env.MODAL_TOKEN_ID != ''
+        with:
+          python-version: "3.12"
+      - name: Deploy
+        if: env.MODAL_TOKEN_ID != ''
+        run: |
+          pip install modal==1.7.0
+          modal deploy modal/parachute.py

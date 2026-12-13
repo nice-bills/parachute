@@ -9,11 +9,33 @@ import { buildExplore, Explore } from "./explore";
 let live: Explore | null = null;
 let building = false;
 
-function fromFile(): Explore | null {
+// On a host with a lasting disk (DATA_DIR), the last rebuild is kept there, so a restart
+// starts from it instead of the copy shipped with the app.
+const saved = () => (process.env.DATA_DIR ? path.join(process.env.DATA_DIR, "explore.json") : null);
+
+function read(file: string): Explore | null {
   try {
-    return JSON.parse(fs.readFileSync(path.join(process.cwd(), "public", "explore.json"), "utf8"));
+    return JSON.parse(fs.readFileSync(file, "utf8"));
   } catch {
     return null;
+  }
+}
+
+function fromFile(): Explore | null {
+  const kept = saved() ? read(saved()!) : null;
+  const shipped = read(path.join(process.cwd(), "public", "explore.json"));
+  if (kept && (!shipped || Date.parse(kept.at) > Date.parse(shipped.at))) return kept;
+  return shipped;
+}
+
+function keep(e: Explore) {
+  const f = saved();
+  if (!f) return;
+  try {
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, JSON.stringify(e));
+  } catch {
+    // A full or read-only disk only means the next restart rebuilds.
   }
 }
 
@@ -23,7 +45,10 @@ export function getExplore(): Explore | null {
   if (stale && !building && CG_PLAN !== "public") {
     building = true;
     buildExplore()
-      .then((x) => (live = x))
+      .then((x) => {
+        live = x;
+        keep(x);
+      })
       .catch(() => undefined)
       .finally(() => (building = false));
   }
