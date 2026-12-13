@@ -294,6 +294,9 @@ export type TokenInfo = {
   gtScore?: number;
 };
 
+/** CoinGecko's onchain data says "no" for an authority that was given up; anything else names who holds it. */
+const authority = (v: string | null | undefined) => (!v || /^(no|none|null|false)$/i.test(v.trim()) ? null : v);
+
 export async function tokenInfo(mint: string): Promise<TokenInfo> {
   const r = await cg<{
     data: {
@@ -315,8 +318,8 @@ export async function tokenInfo(mint: string): Promise<TokenInfo> {
     image: a.image_url,
     holders: a.holders?.count,
     top10Pct: a.holders?.distribution_percentage?.top_10 ? Number(a.holders.distribution_percentage.top_10) : undefined,
-    mintAuthority: a.mint_authority ?? null,
-    freezeAuthority: a.freeze_authority ?? null,
+    mintAuthority: authority(a.mint_authority),
+    freezeAuthority: authority(a.freeze_authority),
     gtScore: a.gt_score,
   };
 }
