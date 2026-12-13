@@ -238,6 +238,7 @@ class R {
   i64() { const v = this.dv().getBigInt64(this.o, true); this.o += 8; return v; }
   u128() { const lo = this.u64(); const hi = this.u64(); return lo + (hi << 64n); }
   u16() { const v = this.dv().getUint16(this.o, true); this.o += 2; return v; }
+  u32() { const v = this.dv().getUint32(this.o, true); this.o += 4; return v; }
   u8() { return this.d[this.o++]; }
 }
 const same = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((x, i) => x === b[i]);
@@ -353,4 +354,54 @@ export function decodeListing(d: Uint8Array) {
   if (!same(d.slice(0, 8), accDisc("Listing"))) throw new Error("not a Listing account");
   const r = new R(d);
   return { seller: r.pk(), policy: r.pk(), coverMint: r.pk(), price: r.u64(), listedAt: r.i64(), bump: r.u8() };
+}
+
+// ---- Auto-renew: a budget put in once buys the next cover each period. ----
+
+export const planPda = (owner: PublicKey, planId: bigint) => pda(enc.encode("plan"), owner.toBytes(), u64(planId));
+export const planEscrowPda = (plan: PublicKey) => pda(enc.encode("plan_escrow"), plan.toBytes());
+
+export type PlanTerms = { planId: bigint; coveredMint: PublicKey; cover: bigint; floorBps: number; tenorDays: number; maxPremium: bigint; budget: bigint };
+
+export function createPlanIx(owner: PublicKey, t: PlanTerms, usdcMint: PublicKey, ownerUsdc: PublicKey) {
+  const plan = planPda(owner, t.planId);
+  return new TransactionInstruction({
+    programId: PROGRAM_ID,
+    keys: [
+      meta(owner, true, true), meta(configPda()), meta(usdcMint), meta(t.coveredMint), meta(plan, true), meta(planEscrowPda(plan), true),
+      meta(ownerUsdc, true), meta(TOKEN_PROGRAM_ID), meta(SystemProgram.programId),
+    ],
+    data: Buffer.from(concat(disc("create_plan"), u64(t.planId), u64(t.cover), u16(t.floorBps), u16(t.tenorDays), u64(t.maxPremium), u64(t.budget))),
+  });
+}
+
+export function renewPlanIx(payer: PublicKey, plan: PublicKey, q: Quote) {
+  return new TransactionInstruction({
+    programId: PROGRAM_ID,
+    keys: [
+      meta(payer, true, true), meta(plan, true), meta(planEscrowPda(plan), true), meta(configPda(), true), meta(vaultPda(), true),
+      meta(policyPda(q.policyId), true), meta(SYSVAR_INSTRUCTIONS_PUBKEY), meta(TOKEN_PROGRAM_ID), meta(SystemProgram.programId),
+    ],
+    data: Buffer.from(concat(disc("renew_plan"), quoteBody(q))),
+  });
+}
+
+export function stopPlanIx(owner: PublicKey, plan: PublicKey, ownerUsdc: PublicKey) {
+  return new TransactionInstruction({
+    programId: PROGRAM_ID,
+    keys: [meta(owner, true, true), meta(plan, true), meta(planEscrowPda(plan), true), meta(configPda()), meta(ownerUsdc, true), meta(TOKEN_PROGRAM_ID)],
+    data: Buffer.from(disc("stop_plan")),
+  });
+}
+
+export const PLAN_DISC = () => accDisc("Plan");
+export type Plan = ReturnType<typeof decodePlan>;
+export function decodePlan(d: Uint8Array) {
+  if (!same(d.slice(0, 8), accDisc("Plan"))) throw new Error("not a Plan account");
+  const r = new R(d);
+  return {
+    owner: r.pk(), planId: r.u64(), coveredMint: r.pk(), cover: r.u64(), floorBps: r.u16(), tenorSecs: r.i64(),
+    maxPremium: r.u64(), budget: r.u64(), spent: r.u64(), periods: r.u32(), currentExpiry: r.i64(), lastPolicy: r.pk(),
+    bump: r.u8(), escrowBump: r.u8(),
+  };
 }

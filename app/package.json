@@ -14,7 +14,9 @@
     "e2e:local": "tsx scripts/e2e.ts",
     "make-keys": "tsx scripts/make-keys.ts",
     "setup:local": "tsx scripts/setup.ts",
-    "explore": "tsx scripts/build-explore.ts"
+    "explore": "tsx scripts/build-explore.ts",
+    "plan:local": "tsx scripts/plan-local.ts",
+    "plan:devnet": "tsx scripts/plan-devnet.ts"
   },
   "dependencies": {
     "@coral-xyz/anchor": "^0.32.1",

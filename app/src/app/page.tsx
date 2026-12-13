@@ -9,9 +9,10 @@ import { PublicKey } from "@solana/web3.js";
 import Attribution from "@/components/Attribution";
 import More from "@/components/More";
 import LiveCounter from "@/components/LiveCounter";
+import StopLoss from "@/components/StopLoss";
 import FloorChart from "@/components/FloorChart";
 import { SlideToConfirm } from "@/components/ui";
-import { buyIxs, sendWith, walletFunds, fmtPrice, fmtUsd, pct, explorer, blinkLink, xPostLink, SignedQuote } from "@/lib/client";
+import { buyIxs, planIxs, sendWith, walletFunds, fmtPrice, fmtUsd, pct, explorer, blinkLink, xPostLink, SignedQuote } from "@/lib/client";
 import { policyPda } from "@/lib/onchain";
 import { replay } from "@/lib/replay";
 import { walletHoldings, fmtAmount } from "@/lib/holdings";
@@ -196,6 +197,12 @@ export default function Home() {
     [data, sel, tenor],
   );
   const price = sel ? discounted(sel.rate, cover, streak) : 0;
+  // Auto-renew: how many covers in a row to pay for now. Each one is priced fresh when it
+  // starts, and never above maxPremium; the budget is that cap times the count.
+  const [renew, setRenew] = useState(0);
+  const maxPremium = Math.max(price + 0.01, Math.ceil(price * 1.25 * 100) / 100);
+  const budget = renew ? Math.round(maxPremium * renew * 100) / 100 : 0;
+  const payNow = renew ? budget : price;
   // What the connected wallet holds on devnet, so the page can offer test funds before Buy
   // rather than letting the wallet warn that the transaction would fail.
   const [funds, setFunds] = useState<{ sol: number; usdc: number } | null>(null);
@@ -207,7 +214,7 @@ export default function Home() {
   useEffect(() => {
     loadFunds();
   }, [loadFunds]);
-  const needFunds = !!publicKey && !!funds && (funds.usdc < price || funds.sol < 0.003);
+  const needFunds = !!publicKey && !!funds && (funds.usdc < payNow || funds.sol < 0.004);
   async function getTestFunds() {
     if (!publicKey) return;
     setFauceting(true);
@@ -261,8 +268,14 @@ export default function Home() {
       if (sq.error) throw new Error(sq.error);
       setBusy("Approve in your wallet…");
       pendingPolicy.current = policyPda(BigInt(sq.quote.policyId)).toBase58();
-      labelNextPhoneTx(`Your ${sym} cover`);
-      const sig = await sendWith(connection, publicKey, (tx, c) => sendTransaction(tx, c), buyIxs(sq, new PublicKey(usdcMint)));
+      labelNextPhoneTx(renew ? `Your ${sym} cover, renewing ${renew} times` : `Your ${sym} cover`);
+      const ixs = renew
+        ? planIxs(sq, new PublicKey(usdcMint), {
+            floorPct, tenorDays: tenor,
+            maxPremium: BigInt(Math.round(maxPremium * 1e6)), budget: BigInt(Math.round(budget * 1e6)),
+          }).ixs
+        : buyIxs(sq, new PublicKey(usdcMint));
+      const sig = await sendWith(connection, publicKey, (tx, c) => sendTransaction(tx, c), ixs);
       setDone({ sig, policy: policyPda(BigInt(sq.quote.policyId)).toBase58() });
       loadStreak(publicKey);
       loadFunds();
@@ -310,7 +323,7 @@ export default function Home() {
                     ) : needFunds ? (
                       <div className="space-y-2">
                         <p className="text-sm text-ink-2">
-                          {funds && funds.usdc < price ? `You need ${fmtUsd(price)} of test USDC.` : "You need a little devnet SOL for the fee."} It&apos;s free on devnet.
+                          {funds && funds.usdc < payNow ? `You need ${fmtUsd(payNow)} of test USDC.` : "You need a little devnet SOL for the fee."} It&apos;s free on devnet.
                         </p>
                         <button onClick={getTestFunds} disabled={fauceting} className="btn-accent w-full">
                           {fauceting ? "Sending…" : "Get test USDC"}
@@ -318,7 +331,7 @@ export default function Home() {
                       </div>
                     ) : done ? (
                       <div className="space-y-2 rounded-2xl bg-green/20 p-4">
-                        <p className="text-[17px] font-bold text-ink">You&apos;re covered</p>
+                        <p className="text-[17px] font-bold text-ink">You&apos;re covered{renew ? `, and it renews ${renew} times` : ""}</p>
                         <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
                           <Link href="/policies" className="font-semibold text-accent underline">
                             See your covers
@@ -337,7 +350,7 @@ export default function Home() {
                         </div>
                       </div>
                     ) : (
-                      <SlideToConfirm label="Slide to buy cover" right={fmtUsd(price)} onConfirm={buy} disabled={!usdcMint} busy={busy} />
+                      <SlideToConfirm label={renew ? "Slide to start" : "Slide to buy cover"} right={fmtUsd(payNow)} onConfirm={buy} disabled={!usdcMint} busy={busy} />
                     ));
 
   return (
@@ -598,6 +611,44 @@ export default function Home() {
                 )}
               </section>
 
+              {/* Auto-renew: a new cover starts each time the last one ends, from a budget paid once. */}
+              {sel.ok && (
+                <section className="card space-y-3 py-4 md:py-5">
+                  <div>
+                    <p className="text-sm font-medium text-ink">Keep it going</p>
+                    <p className="text-xs text-ink-3">A new cover starts each time this one ends, on the same terms.</p>
+                  </div>
+                  <div role="group" aria-label="How many covers in a row" className="flex gap-1 rounded-full bg-sunk p-1">
+                    {[0, 4, 8, 12].map((n) => (
+                      <button
+                        key={n}
+                        aria-pressed={renew === n}
+                        onClick={() => setRenew(n)}
+                        className={`min-h-11 flex-1 rounded-full text-[13px] font-semibold num transition-[background-color,color] duration-150 ${renew === n ? "seg-on" : "text-ink-2 hover:text-ink"}`}
+                      >
+                        {n ? `${n} times` : "Once"}
+                      </button>
+                    ))}
+                  </div>
+                  {renew > 0 && (
+                    <div className="space-y-2">
+                      <div className="grid grid-cols-2 gap-y-1 text-sm num">
+                        <span className="text-ink-2">Each {lengthWord(tenor)}</span>
+                        <span className="text-right text-ink">{fmtUsd(price)} today</span>
+                        <span className="text-ink-2">Never more than</span>
+                        <span className="text-right text-ink">{fmtUsd(maxPremium)} each</span>
+                        <span className="text-ink-2">You put in now</span>
+                        <span className="text-right font-bold text-ink">{fmtUsd(budget)}</span>
+                      </div>
+                      <p className="text-xs leading-snug text-ink-3">
+                        {fmtUsd(budget)} is the most you can spend. It pays for at least {renew} covers, {renew * tenor} days in all. Stop any
+                        time on Covers and you get back what&apos;s left.
+                      </p>
+                    </div>
+                  )}
+                </section>
+              )}
+
               {/* What you get back, and the buy. */}
               <section className="dark-panel space-y-4 rounded-[28px] p-5 md:p-6">
                 {!sel.ok ? (
@@ -670,7 +721,15 @@ export default function Home() {
               {sel.ok ? (
                 <>
                   <p className="truncate px-3 pt-1 text-[13px] text-ink-2 num">
-                    Up to <span className="font-bold text-accent">{fmtUsd(back, 0)}</span> back if {sym} falls {floorPct}% in {lengthWord(tenor)}
+                    {renew ? (
+                      <>
+                        Renews {renew} times · <span className="font-bold text-accent">{fmtUsd(budget)}</span> now, unspent comes back
+                      </>
+                    ) : (
+                      <>
+                        Up to <span className="font-bold text-accent">{fmtUsd(back, 0)}</span> back if {sym} falls {floorPct}% in {lengthWord(tenor)}
+                      </>
+                    )}
                   </p>
                   {buyAction}
                 </>
@@ -697,6 +756,7 @@ export default function Home() {
           </Dock>
 
           <LiveCounter />
+          <StopLoss history={data.history} tenor={tenor} floorPct={floorPct} symbol={sym} lengthWord={lengthWord(tenor)} />
           {data.onchain && <OnchainCheck d={data} />}
           {weekdayOnly && (
             <p className="px-1 text-xs text-ink-3">

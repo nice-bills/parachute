@@ -2,7 +2,7 @@
 // Browser-side helpers: build Parachute transactions for the connected wallet.
 import { Connection, PublicKey, Transaction, TransactionInstruction, ComputeBudgetProgram, VersionedTransaction } from "@solana/web3.js";
 import { getAssociatedTokenAddressSync, createAssociatedTokenAccountIdempotentInstruction, createTransferCheckedInstruction, createRevokeInstruction, TOKEN_2022_PROGRAM_ID } from "@solana/spl-token";
-import { buyPolicyIx, depositIx, withdrawIx, ed25519Ix, sellBackIx, Quote, openLoanIx, repayLoanIx, LoanQuote, tokenizePolicyIx, listCoverIx, buyCoverIx, cancelListingIx, coverMintPda, coverAta } from "./onchain";
+import { buyPolicyIx, depositIx, withdrawIx, ed25519Ix, sellBackIx, Quote, openLoanIx, repayLoanIx, LoanQuote, tokenizePolicyIx, listCoverIx, buyCoverIx, cancelListingIx, coverMintPda, coverAta, createPlanIx, renewPlanIx, stopPlanIx, planPda } from "./onchain";
 
 export type SendFn = (tx: Transaction, c: Connection) => Promise<string>;
 
@@ -92,6 +92,30 @@ export function buyIxs(s: SignedQuote, usdcMint: PublicKey): TransactionInstruct
   const q = parseQuote(s);
   const ata = getAssociatedTokenAddressSync(usdcMint, q.buyer);
   return [ed25519Ix(new PublicKey(s.oracle), b64(s.message), b64(s.signature)), buyPolicyIx(q, ata)];
+}
+
+/** Start a cover that renews itself: put the budget in the plan, then buy the first cover from it. */
+export function planIxs(s: SignedQuote, usdcMint: PublicKey, t: { floorPct: number; tenorDays: number; maxPremium: bigint; budget: bigint }) {
+  const q = parseQuote(s);
+  const id = new BigUint64Array(1);
+  crypto.getRandomValues(id);
+  const planId = id[0];
+  const plan = planPda(q.buyer, planId);
+  const ata = getAssociatedTokenAddressSync(usdcMint, q.buyer);
+  return {
+    plan,
+    ixs: [
+      createPlanIx(q.buyer, { planId, coveredMint: q.coveredMint, cover: q.cover, floorBps: 10_000 - t.floorPct * 100, tenorDays: t.tenorDays, maxPremium: t.maxPremium, budget: t.budget }, usdcMint, ata),
+      ed25519Ix(new PublicKey(s.oracle), b64(s.message), b64(s.signature)),
+      renewPlanIx(q.buyer, plan, q),
+    ],
+  };
+}
+
+/** Stop a plan: what is left of its budget comes back. */
+export function stopPlanIxs(owner: PublicKey, plan: PublicKey, usdcMint: PublicKey) {
+  const ata = getAssociatedTokenAddressSync(usdcMint, owner);
+  return [createAssociatedTokenAccountIdempotentInstruction(owner, ata, owner, usdcMint), stopPlanIx(owner, plan, ata)];
 }
 
 export type SignedSale = {

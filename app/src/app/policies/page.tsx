@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { PublicKey, TransactionInstruction } from "@solana/web3.js";
-import { fmtPrice, fmtUsd, short, explorer, pct, sellBackIxs, sendWith, blinkLink, xPostLink, tokenizeIxs, sendCoverIxs, listIxs, buyListedIxs, cancelListIxs, type SignedSale } from "@/lib/client";
+import { fmtPrice, fmtUsd, short, explorer, pct, sellBackIxs, sendWith, blinkLink, xPostLink, tokenizeIxs, sendCoverIxs, listIxs, buyListedIxs, cancelListIxs, stopPlanIxs, type SignedSale } from "@/lib/client";
 import { labelNextPhoneTx } from "@/lib/deeplinkWallet";
 import { PageHead, Pill, Segmented } from "@/components/ui";
 import { useTxFinished } from "@/components/WalletConnect";
@@ -16,6 +16,11 @@ type P = {
 };
 
 type View = "All" | "Mine" | "For sale";
+
+type PlanRow = {
+  address: string; mint: string; cover: number; floorPct: number; tenorDays: number; maxPremium: number;
+  budget: number; spent: number; left: number; periods: number; currentExpiry: number; status: string;
+};
 
 type Offer = {
   address: string;
@@ -56,6 +61,15 @@ export default function Policies() {
   const [now, setNow] = useState(0);
   const [full, setFull] = useState(false);
   const [sharing, setSharing] = useState<P | null>(null);
+  const [plans, setPlans] = useState<PlanRow[]>([]);
+  const loadPlans = useCallback(async () => {
+    if (!publicKey) return setPlans([]);
+    const r = await fetch(`/api/plans?owner=${publicKey.toBase58()}`).then((r) => r.json()).catch(() => null);
+    if (r?.plans) setPlans(r.plans);
+  }, [publicKey]);
+  useEffect(() => {
+    loadPlans();
+  }, [loadPlans]);
 
   const load = useCallback(async () => {
     const v = await fetch("/api/vault").then((r) => r.json());
@@ -84,8 +98,9 @@ export default function Policies() {
         setOffer(null);
         setMsg(d.ok ? `${d.label ?? "It"} went through.` : d.error ?? "It didn't go through.");
         load();
+        loadPlans();
       },
-      [load],
+      [load, loadPlans],
     ),
   );
 
@@ -97,6 +112,22 @@ export default function Policies() {
     if (r.error) return setMsg(r.error);
     setMsg(`Settled at ${fmtPrice(r.settlePrice)}, the average of ${r.points} CoinGecko prices before expiry (floor ${fmtPrice(r.floor)}).`);
     load();
+  }
+
+  async function stopPlan(pl: PlanRow) {
+    if (!publicKey || !usdcMint) return;
+    setBusy(pl.address);
+    setMsg(null);
+    try {
+      labelNextPhoneTx("Stopping auto-renew");
+      await sendWith(connection, publicKey, (tx, c) => sendTransaction(tx, c), stopPlanIxs(publicKey, new PublicKey(pl.address), new PublicKey(usdcMint)));
+      setMsg(`Stopped. ${fmtUsd(pl.left)} came back to your wallet, and the cover that's running keeps going.`);
+      loadPlans();
+    } catch (e) {
+      setMsg((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
   }
 
   // Selling back: ask the oracle for a signed price from CoinGecko's price now, show it, and
@@ -322,6 +353,33 @@ export default function Policies() {
           <div className="big text-[52px] text-accent">{fmtUsd(paidTotal, 0)}</div>
         </div>
       </div>
+      {plans.length > 0 && (
+        <section className="card space-y-3">
+          <h2 className="text-[17px] font-bold text-ink">Renewing for you</h2>
+          {plans.map((pl) => (
+            <div key={pl.address} className="space-y-2 border-t border-line pt-3 first:border-0 first:pt-0">
+              <p className="text-[15px] font-semibold text-ink">
+                {fmtUsd(pl.cover, 0)} of {names[pl.mint] ?? short(pl.mint)}, {pl.floorPct}% floor, every {pl.tenorDays === 1 ? "day" : `${pl.tenorDays} days`}
+              </p>
+              <div className="grid grid-cols-2 gap-y-1 text-sm num">
+                <span className="text-ink-2">Covers bought</span>
+                <span className="text-right text-ink">{pl.periods}</span>
+                <span className="text-ink-2">Spent so far</span>
+                <span className="text-right text-ink">{fmtUsd(pl.spent)}</span>
+                <span className="text-ink-2">Left in the budget</span>
+                <span className="text-right font-bold text-ink">{fmtUsd(pl.left)}</span>
+                <span className="text-ink-2">{pl.status === "out of budget" ? "Status" : "Next one starts"}</span>
+                <span className="text-right text-ink">
+                  {pl.status === "out of budget" ? "Budget used up" : pl.currentExpiry * 1000 > now ? new Date(pl.currentExpiry * 1000).toLocaleString("en", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "Any minute"}
+                </span>
+              </div>
+              <button onClick={() => stopPlan(pl)} disabled={busy === pl.address} className="btn-quiet min-h-11 w-full">
+                {busy === pl.address ? "Stopping…" : `Stop and get ${fmtUsd(pl.left)} back`}
+              </button>
+            </div>
+          ))}
+        </section>
+      )}
       <div className="flex flex-wrap gap-2 px-1">
         <Segmented
           label="Which covers"

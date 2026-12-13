@@ -21,6 +21,8 @@ In CoinGecko's daily prices for the past year, **62 of 83 volatile Solana tokens
 - **Buy a token with a floor built in.** One slide swaps USDC into BONK, WIF or JUP and buys its cover, in the same transaction. The swap is priced from Jupiter's best mainnet route (CoinGecko when Jupiter can't be reached). On devnet it fills from a Parachute test pool at that price, in test tokens.
 - **Borrow without liquidation.** Put up BONK, WIF or JUP and get USDC now, for 7, 14 or 30 days. Pay back to get your tokens. If the price falls below the loan, you can walk away and keep the USDC; nothing is ever sold out from under you. The fee is priced from the token's CoinGecko history, like a floor.
 - **Cover you can trade.** Any open cover can become one token (Token-2022, with its name and terms on chain). Whoever holds it owns the cover: they get the payout and can sell it back, and they can send it or sell it to anyone for USDC, with the payment and the token swapped in one step.
+- **Cover that keeps itself going.** Choose "4 times", "8 times" or "12 times" and pay a budget once. A new cover starts each time the last one ends, on the same token, amount, floor and length, priced fresh from CoinGecko and never above the cap you saw. You see the cost each time, the cap and the most you can spend before you sign. Stop any time and the unspent budget comes straight back.
+- **Not a stop-loss.** A stop-loss sells your tokens the moment the price touches a level, so a quick dip can sell you at the bottom and you miss the bounce. A cover keeps your tokens and pays only if the price ends below your floor, on an average, so one bad minute can't set it off. The Cover page shows how many times a stop-loss at the same level would have sold you out on that token, and how often the price was back by the end.
 - **You keep the upside and cap the damage.** Pick a token, a length (1 to 30 days) and a floor (10%, 20% or 30% below today). If the price ends below the floor, you're paid the difference, up to a limit.
 - **You see a fair price, and why.** Every price is worked out from that token's own history on CoinGecko, blended with how similar tokens crashed, and shown next to the textbook price.
 - **You say it in one sentence and see it on a chart.** "Protect $1,000 of BONK for 7 days. If it falls more than 10%, I get paid." Drag the floor line on the price chart and the sentence and price follow; edit the sentence and the line moves.
@@ -61,7 +63,19 @@ In CoinGecko's daily prices for the past year, **62 of 83 volatile Solana tokens
 
 - **Backtest (`/proof`):** we priced 36,057 past floors on 80 tokens, each using only prices known on that day, then checked what actually happened. Parachute's prices matched real payouts more closely than the textbook model overall, for both lengths, and for micro, small and mid caps. It charged micro caps 45% less than the textbook, and the vault still made money on them.
 - **What it gets wrong:** it overcharges the 6 large caps (too few peers), and in a head-to-head where buyers always take the cheaper price, the textbook vault earned more than Parachute (both were profitable). The token list is today's CoinGecko list, so tokens that died and were delisted are missing; that understates crashes. All of this is on the proof page.
-- **Attack tests:** 17 checks on a local chain (`npm run e2e:local`) and 28 on devnet (`/red-team`), covering quotes, settlement, sell-back, the vault, loans and cover tokens.
+- **Attack tests:** 17 checks on a local chain (`npm run e2e:local`), 28 on devnet (`/red-team`), and 13 for auto-renew on a local chain (`app/scripts/plan-local.ts`), covering quotes, settlement, sell-back, the vault, loans and cover tokens.
+
+## How a cover settles, and who controls the price
+
+**How it settles.** When a cover ends, anyone can ask for it to be settled; the server's keeper does it within minutes, and the Covers page has a Settle button too. The server reads CoinGecko's prices for the last 24 hours (6 hours for a 1-day cover) from `/coins/{id}/market_chart/range` and takes their time-weighted average, so one trade at the last minute can't decide it. It signs that one number together with the cover's address, token and end time, and sends it. The program checks the signature, works out the payout itself (the fall below the floor, down to the limit, on the amount covered), and pays it from money that was set aside the moment the cover was sold. A cover can be settled only once, only after it ends, and never for more than that reserved amount.
+
+**Who controls the price.** One price-signing key, kept only on the hosted server and named in the program's config ([`9YsWtzHy…`](https://explorer.solana.com/address/9YsWtzHyMBdDsbiRb6wSQL81XqR3yxkXUmNUVWdbqWqG?cluster=devnet)). This is the trust point, so here is exactly what it can and can't do:
+
+- It signs quotes and settlement prices. It can't move money by itself: every payout is worked out by the program and capped at what that cover reserved, and it can't take vault money or change a cover after it's sold.
+- Every quote is signed exactly as sold. Change one number (price, floor, buyer, end date) and the program refuses it.
+- Anyone can check a settlement. The signed price, its window and the cover are on chain, and the same average can be worked out from CoinGecko's public price history for that window.
+- What it could do wrong: sign a false settlement price. That could pay a cover up to its reserved amount when it shouldn't, or pay nothing when it should. The vault's admin key can replace the signer (`set_oracle`), but it can't take anyone's money either.
+- A production version would need several independent signers to agree on each price, or check it against an onchain price feed, with a short delay before large payouts.
 
 ## Deployed (Solana devnet)
 
@@ -71,10 +85,10 @@ In CoinGecko's daily prices for the past year, **62 of 83 volatile Solana tokens
 | Vault config | [`2xHevJJz9YTpfSTcUoCYKk2ymgtvBKftsSqcRPdBaxja`](https://explorer.solana.com/address/2xHevJJz9YTpfSTcUoCYKk2ymgtvBKftsSqcRPdBaxja?cluster=devnet) |
 | Vault (test USDC) | [`Fa2s4RaryxKXNhkX73VankTtk97ipciugrqXM7jkmHAv`](https://explorer.solana.com/address/Fa2s4RaryxKXNhkX73VankTtk97ipciugrqXM7jkmHAv?cluster=devnet) |
 | Test USDC mint | [`izygPxKQoRD3HCoJew5pxfxheBMkdW656815NCHiFaD`](https://explorer.solana.com/address/izygPxKQoRD3HCoJew5pxfxheBMkdW656815NCHiFaD?cluster=devnet) |
-| Price signer (oracle) | [`J44WJiAy8dmR2NJ3gHubsiJQ3Jx4Hw4HG4fV5ysaMzTD`](https://explorer.solana.com/address/J44WJiAy8dmR2NJ3gHubsiJQ3Jx4Hw4HG4fV5ysaMzTD?cluster=devnet) |
+| Price signer (oracle, hosted) | [`9YsWtzHyMBdDsbiRb6wSQL81XqR3yxkXUmNUVWdbqWqG`](https://explorer.solana.com/address/9YsWtzHyMBdDsbiRb6wSQL81XqR3yxkXUmNUVWdbqWqG?cluster=devnet) |
 
 - Program source: [`program/programs/parachute/src/lib.rs`](program/programs/parachute/src/lib.rs).
-- [`program/deploy/parachute.so`](program/deploy/parachute.so) is byte-for-byte the deployed program. `solana program dump -u devnet 4YkSwpGscvPzYvd7ghuKXaEc6tqg7K9y8MKfX5sKtSNP out.so && sha256sum out.so program/deploy/parachute.so` prints `e18e0737d47b5f3598cbe908bdab2450d6b5cf9767138a4c3ed0aa9a20986e32` for both.
+- [`program/deploy/parachute.so`](program/deploy/parachute.so) is byte-for-byte the deployed program. `solana program dump -u devnet 4YkSwpGscvPzYvd7ghuKXaEc6tqg7K9y8MKfX5sKtSNP out.so && sha256sum out.so program/deploy/parachute.so` prints `b5a09837e56eac39a49c47e34a0f39a9015dc755cc95cc2d9f45e8efd55593a4` for both.
 - Public addresses are also in [`deploy.devnet.json`](deploy.devnet.json).
 
 ---
@@ -116,6 +130,7 @@ The Anchor program in [`lib.rs`](program/programs/parachute/src/lib.rs) holds th
 - **Buy with a floor:** the server builds one versioned transaction with an address lookup table: the USDC payment, the test-pool token delivery, the ed25519 check and `buy_policy`. The buyer's wallet signs it once.
 - **Loans:** `open_loan` checks a signed loan quote (collateral, principal, fee, strike, due date), moves the collateral into a program escrow and lends from the vault. `repay_loan` returns the collateral, until a grace day after the due date. After that, anyone can call `close_unpaid_loan` and the vault keeps the collateral.
 - **Cover tokens:** `tokenize_policy` mints one Token-2022 token with its name, symbol and link on chain, then gives up the right to mint more, and makes the token the policy's owner. From then on settlement and sell-back check who holds that one token. `list_cover` lets the holder approve a listing to move just that token; `buy_cover` pays the seller and moves the token in one step; `cancel_listing` takes it off sale.
+- **Auto-renew:** `create_plan` takes the budget into a USDC account owned by the plan itself and fixes the terms (token, amount, floor, length, most per period). `renew_plan` buys the next cover only after the last one has ended, only from a price-signer quote made for the plan's owner that matches those terms, and never above the cap; anyone can send it, and the cover belongs to the owner. `stop_plan` sends the rest of the budget back and closes the plan; only the owner can. The app sends the first cover in the same transaction as `create_plan`.
 - **Solana Actions (Blink):** [`/api/actions/cover`](app/src/app/api/actions/cover/route.ts) answers `GET` with the cover and its price, and `POST` with a ready-to-sign transaction (signed quote + ed25519 check + `buy_policy`, plus test USDC on devnet if the wallet has none). [`/actions.json`](app/src/app/actions.json/route.ts) maps it for Blink clients. Tested on devnet from a brand-new wallet.
 - **`publish_index`:** the price signer writes each token's current floor prices to an account at a fixed address (`["index", mint]`), so other Solana programs can read what protection costs. It's live for 10 tokens.
 
@@ -177,7 +192,8 @@ Then `npm run dev`, set your wallet to the local network, press **Get test USDC*
 - Devnet only, with test USDC. Nothing here is real money.
 - The no-claim discount counts only covers of $50 or more that ended in the last 30 days, and applies only up to the smallest cover in the streak, so a run of tiny covers can't buy a discount on a large one. Covers that ended but aren't settled yet are settled first.
 - Vault yield on devnet is tiny because only a few test covers have been sold. The figure is real, not a projection.
-- One price signer signs quotes and settlements. It's the trust point; a production version would use several signers or an onchain feed of the CoinGecko price.
+- One price signer signs quotes and settlements. It's the trust point; see [How a cover settles, and who controls the price](#how-a-cover-settles-and-who-controls-the-price).
+- Auto-renew depends on someone sending the renewal. The server's keeper does it every few minutes; if the server were down, the next cover would start late and there would be a gap with no cover. Nothing is spent during a gap.
 - The vault is one pool for every token, capped at 50% reserved. It doesn't yet limit total cover per token across many buyers, beyond the volume cap on each policy.
 - Wallet start reads the wallet's real (mainnet) holdings to fill in the sentence; buying still happens on devnet with test USDC. Explore covers a fixed list of 19 tokens; any other Solana token can still be searched on the home page.
 - The backtest misses delisted tokens, so real crash rates are likely higher than it shows.

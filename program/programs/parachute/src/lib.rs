@@ -590,6 +590,145 @@ pub mod parachute {
         Ok(())
     }
 
+    /// Start a cover that renews itself. The owner puts a budget in the plan's own USDC
+    /// account once. Each period a fresh oracle quote buys the next cover from that budget,
+    /// on the terms fixed here (token, cover, floor, length) and never above `max_premium`.
+    /// Anyone may send the renewal, so the owner doesn't have to come back.
+    pub fn create_plan(
+        ctx: Context<CreatePlan>,
+        plan_id: u64,
+        cover: u64,
+        floor_bps: u16,
+        tenor_days: u16,
+        max_premium: u64,
+        budget: u64,
+    ) -> Result<()> {
+        require!(cover > 0 && max_premium > 0, ParachuteError::BadParam);
+        require!((5_000..=9_900).contains(&floor_bps), ParachuteError::BadParam);
+        require!((1..=30).contains(&tenor_days), ParachuteError::BadParam);
+        require!(budget >= max_premium, ParachuteError::BadParam);
+        token::transfer(
+            CpiContext::new(
+                ctx.accounts.token_program.to_account_info(),
+                Transfer {
+                    from: ctx.accounts.owner_usdc.to_account_info(),
+                    to: ctx.accounts.escrow.to_account_info(),
+                    authority: ctx.accounts.owner.to_account_info(),
+                },
+            ),
+            budget,
+        )?;
+        let pl = &mut ctx.accounts.plan;
+        pl.owner = ctx.accounts.owner.key();
+        pl.plan_id = plan_id;
+        pl.covered_mint = ctx.accounts.covered_mint.key();
+        pl.cover = cover;
+        pl.floor_bps = floor_bps;
+        pl.tenor_secs = tenor_days as i64 * 86_400;
+        pl.max_premium = max_premium;
+        pl.budget = budget;
+        pl.spent = 0;
+        pl.periods = 0;
+        pl.current_expiry = 0;
+        pl.last_policy = Pubkey::default();
+        pl.bump = ctx.bumps.plan;
+        pl.escrow_bump = ctx.bumps.escrow;
+        emit!(PlanStarted { plan: pl.key(), owner: pl.owner, covered_mint: pl.covered_mint, cover, max_premium, budget });
+        Ok(())
+    }
+
+    /// Buy a plan's next cover once the last one has ended. The quote must be signed by
+    /// the oracle for the plan's owner and match the plan's terms exactly; the premium
+    /// comes out of the plan's budget, signed by the plan itself.
+    pub fn renew_plan(ctx: Context<RenewPlan>, q: Quote) -> Result<()> {
+        let now = Clock::get()?.unix_timestamp;
+        let pl = &ctx.accounts.plan;
+        require!(now >= pl.current_expiry, ParachuteError::PlanNotDue);
+        require!(q.buyer == pl.owner, ParachuteError::WrongBuyer);
+        require!(q.covered_mint == pl.covered_mint, ParachuteError::WrongMint);
+        require!(q.cover == pl.cover, ParachuteError::PlanTerms);
+        require!(q.expiry.checked_sub(q.start) == Some(pl.tenor_secs), ParachuteError::PlanTerms);
+        require!(q.premium <= pl.max_premium, ParachuteError::PlanTooDear);
+        check_quote(&q, now)?;
+        let got_bps = (q.floor.checked_mul(10_000).ok_or(ParachuteError::Math)? / q.s0) as i64;
+        require!((got_bps - pl.floor_bps as i64).abs() <= 1, ParachuteError::PlanTerms);
+        require!(ctx.accounts.escrow.amount >= q.premium, ParachuteError::PlanEmpty);
+
+        let msg = q.to_bytes();
+        verify_ed25519_prev(&ctx.accounts.ix_sysvar, &ctx.accounts.config.oracle, &msg)?;
+        let max_payout = reserve_cover(&mut ctx.accounts.config, ctx.accounts.vault.amount, &q)?;
+
+        let owner = pl.owner;
+        let id = pl.plan_id.to_le_bytes();
+        let seeds: &[&[u8]] = &[b"plan", owner.as_ref(), &id, &[pl.bump]];
+        token::transfer(
+            CpiContext::new_with_signer(
+                ctx.accounts.token_program.to_account_info(),
+                Transfer {
+                    from: ctx.accounts.escrow.to_account_info(),
+                    to: ctx.accounts.vault.to_account_info(),
+                    authority: ctx.accounts.plan.to_account_info(),
+                },
+                &[seeds],
+            ),
+            q.premium,
+        )?;
+
+        let policy_key = ctx.accounts.policy.key();
+        write_policy(&mut ctx.accounts.policy, &q, max_payout, ctx.bumps.policy);
+        let pl = &mut ctx.accounts.plan;
+        pl.current_expiry = q.expiry;
+        pl.last_policy = policy_key;
+        pl.periods = pl.periods.saturating_add(1);
+        pl.spent = pl.spent.saturating_add(q.premium);
+        emit!(PolicySold {
+            policy: policy_key,
+            owner,
+            covered_mint: q.covered_mint,
+            cover: q.cover,
+            premium: q.premium,
+            max_payout,
+            expiry: q.expiry,
+        });
+        emit!(PlanRenewed { plan: pl.key(), policy: policy_key, premium: q.premium, period: pl.periods });
+        Ok(())
+    }
+
+    /// Stop renewing. What is left of the budget goes back to the owner, and the plan's
+    /// accounts close with their rent. A cover already running keeps running.
+    pub fn stop_plan(ctx: Context<StopPlan>) -> Result<()> {
+        let pl = &ctx.accounts.plan;
+        let owner = pl.owner;
+        let id = pl.plan_id.to_le_bytes();
+        let seeds: &[&[u8]] = &[b"plan", owner.as_ref(), &id, &[pl.bump]];
+        let left = ctx.accounts.escrow.amount;
+        if left > 0 {
+            token::transfer(
+                CpiContext::new_with_signer(
+                    ctx.accounts.token_program.to_account_info(),
+                    Transfer {
+                        from: ctx.accounts.escrow.to_account_info(),
+                        to: ctx.accounts.owner_usdc.to_account_info(),
+                        authority: ctx.accounts.plan.to_account_info(),
+                    },
+                    &[seeds],
+                ),
+                left,
+            )?;
+        }
+        token::close_account(CpiContext::new_with_signer(
+            ctx.accounts.token_program.to_account_info(),
+            token::CloseAccount {
+                account: ctx.accounts.escrow.to_account_info(),
+                destination: ctx.accounts.owner.to_account_info(),
+                authority: ctx.accounts.plan.to_account_info(),
+            },
+            &[seeds],
+        ))?;
+        emit!(PlanStopped { plan: ctx.accounts.plan.key(), owner, refunded: left, spent: ctx.accounts.plan.spent });
+        Ok(())
+    }
+
     /// Take a cover token off sale. Only the seller can, and the rent comes back to them.
     pub fn cancel_listing(_ctx: Context<CancelListing>) -> Result<()> {
         Ok(())
@@ -659,6 +798,50 @@ fn mul_div_u128(a: u128, b: u128, d: u128) -> Result<u64> {
     let frac = if dd == 0 { 0 } else { a * rr / dd };
     let total = whole.checked_add(frac).ok_or(ParachuteError::Math)?;
     u64::try_from(total).map_err(|_| error!(ParachuteError::Math))
+}
+
+/// The checks every quote must pass, whoever sends it.
+fn check_quote(q: &Quote, now: i64) -> Result<()> {
+    require!(now <= q.valid_until, ParachuteError::QuoteExpired);
+    require!(q.expiry > now && q.start <= now + 60, ParachuteError::BadParam);
+    require!(q.s0 > 0 && q.floor < q.s0 && q.limit < q.floor, ParachuteError::BadParam);
+    require!(q.cover > 0 && q.premium > 0, ParachuteError::BadParam);
+    Ok(())
+}
+
+/// Reserve the most a new policy can pay, checking the vault can carry it once the
+/// premium is in, and count the sale. Returns that most it can pay.
+fn reserve_cover(c: &mut Config, vault_amount: u64, q: &Quote) -> Result<u64> {
+    let max_payout = max_payout(q.cover, q.s0, q.floor, q.limit)?;
+    let nav_after = vault_amount.checked_add(q.premium).ok_or(ParachuteError::Math)?;
+    let reserved_after = c.reserved.checked_add(max_payout).ok_or(ParachuteError::Math)?;
+    require!(reserved_after <= nav_after, ParachuteError::VaultFull);
+    require!(
+        (reserved_after as u128) * 10_000 <= (nav_after as u128) * (c.max_util_bps as u128),
+        ParachuteError::VaultFull
+    );
+    c.reserved = reserved_after;
+    c.policies_sold += 1;
+    c.premiums_earned = c.premiums_earned.saturating_add(q.premium);
+    Ok(max_payout)
+}
+
+fn write_policy(p: &mut Policy, q: &Quote, max_payout: u64, bump: u8) {
+    p.policy_id = q.policy_id;
+    p.owner = q.buyer;
+    p.covered_mint = q.covered_mint;
+    p.cover = q.cover;
+    p.premium = q.premium;
+    p.s0 = q.s0;
+    p.floor = q.floor;
+    p.limit = q.limit;
+    p.start = q.start;
+    p.expiry = q.expiry;
+    p.max_payout = max_payout;
+    p.status = PolicyStatus::Open as u8;
+    p.settle_price = 0;
+    p.payout = 0;
+    p.bump = bump;
 }
 
 // ---------- signed messages ----------
@@ -906,6 +1089,99 @@ pub struct Withdraw<'info> {
     pub owner_usdc: Account<'info, TokenAccount>,
     #[account(mut, seeds = [b"lp", owner.key().as_ref()], bump = lp.bump, has_one = owner)]
     pub lp: Account<'info, LpPosition>,
+    pub token_program: Program<'info, Token>,
+}
+
+/// A cover that renews itself each period from a budget the owner put in once.
+#[account]
+#[derive(InitSpace)]
+pub struct Plan {
+    pub owner: Pubkey,
+    pub plan_id: u64,
+    pub covered_mint: Pubkey,
+    pub cover: u64,
+    /// The floor as a share of the price when each cover starts, in basis points.
+    pub floor_bps: u16,
+    pub tenor_secs: i64,
+    /// The most one period may cost.
+    pub max_premium: u64,
+    pub budget: u64,
+    pub spent: u64,
+    pub periods: u32,
+    pub current_expiry: i64,
+    pub last_policy: Pubkey,
+    pub bump: u8,
+    pub escrow_bump: u8,
+}
+
+#[derive(Accounts)]
+#[instruction(plan_id: u64)]
+pub struct CreatePlan<'info> {
+    #[account(mut)]
+    pub owner: Signer<'info>,
+    #[account(seeds = [b"config"], bump = config.bump)]
+    pub config: Account<'info, Config>,
+    #[account(address = config.usdc_mint)]
+    pub usdc_mint: Account<'info, Mint>,
+    /// CHECK: only its address is kept; every renewal quote must name it.
+    pub covered_mint: UncheckedAccount<'info>,
+    #[account(
+        init, payer = owner, space = 8 + Plan::INIT_SPACE,
+        seeds = [b"plan", owner.key().as_ref(), plan_id.to_le_bytes().as_ref()], bump
+    )]
+    pub plan: Account<'info, Plan>,
+    #[account(
+        init, payer = owner, seeds = [b"plan_escrow", plan.key().as_ref()], bump,
+        token::mint = usdc_mint, token::authority = plan
+    )]
+    pub escrow: Account<'info, TokenAccount>,
+    #[account(mut, token::mint = config.usdc_mint, token::authority = owner)]
+    pub owner_usdc: Account<'info, TokenAccount>,
+    pub token_program: Program<'info, Token>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+#[instruction(q: Quote)]
+pub struct RenewPlan<'info> {
+    /// Whoever sends the renewal pays the new policy's rent.
+    #[account(mut)]
+    pub payer: Signer<'info>,
+    #[account(mut, seeds = [b"plan", plan.owner.as_ref(), plan.plan_id.to_le_bytes().as_ref()], bump = plan.bump)]
+    pub plan: Account<'info, Plan>,
+    #[account(mut, seeds = [b"plan_escrow", plan.key().as_ref()], bump = plan.escrow_bump)]
+    pub escrow: Account<'info, TokenAccount>,
+    #[account(mut, seeds = [b"config"], bump = config.bump)]
+    pub config: Account<'info, Config>,
+    #[account(mut, address = config.vault)]
+    pub vault: Account<'info, TokenAccount>,
+    #[account(
+        init, payer = payer, space = 8 + Policy::INIT_SPACE,
+        seeds = [b"policy", q.policy_id.to_le_bytes().as_ref()], bump
+    )]
+    pub policy: Account<'info, Policy>,
+    /// CHECK: the instructions sysvar, checked by address.
+    #[account(address = ix_sysvar::ID)]
+    pub ix_sysvar: UncheckedAccount<'info>,
+    pub token_program: Program<'info, Token>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct StopPlan<'info> {
+    #[account(mut)]
+    pub owner: Signer<'info>,
+    #[account(
+        mut, close = owner, has_one = owner,
+        seeds = [b"plan", owner.key().as_ref(), plan.plan_id.to_le_bytes().as_ref()], bump = plan.bump
+    )]
+    pub plan: Account<'info, Plan>,
+    #[account(mut, seeds = [b"plan_escrow", plan.key().as_ref()], bump = plan.escrow_bump)]
+    pub escrow: Account<'info, TokenAccount>,
+    #[account(seeds = [b"config"], bump = config.bump)]
+    pub config: Account<'info, Config>,
+    #[account(mut, token::mint = config.usdc_mint, token::authority = owner)]
+    pub owner_usdc: Account<'info, TokenAccount>,
     pub token_program: Program<'info, Token>,
 }
 
@@ -1216,6 +1492,32 @@ pub struct PublishIndex<'info> {
 // ---------- events and errors ----------
 
 #[event]
+pub struct PlanStarted {
+    pub plan: Pubkey,
+    pub owner: Pubkey,
+    pub covered_mint: Pubkey,
+    pub cover: u64,
+    pub max_premium: u64,
+    pub budget: u64,
+}
+
+#[event]
+pub struct PlanRenewed {
+    pub plan: Pubkey,
+    pub policy: Pubkey,
+    pub premium: u64,
+    pub period: u32,
+}
+
+#[event]
+pub struct PlanStopped {
+    pub plan: Pubkey,
+    pub owner: Pubkey,
+    pub refunded: u64,
+    pub spent: u64,
+}
+
+#[event]
 pub struct IndexPublished {
     pub mint: Pubkey,
     pub price: u128,
@@ -1321,6 +1623,14 @@ pub enum ParachuteError {
     NotExpired,
     #[msg("Policy has ended; settle it instead")]
     PolicyEnded,
+    #[msg("This plan's current cover hasn't ended yet")]
+    PlanNotDue,
+    #[msg("Quote doesn't match this plan's terms")]
+    PlanTerms,
+    #[msg("This period costs more than the plan allows")]
+    PlanTooDear,
+    #[msg("This plan's budget has run out")]
+    PlanEmpty,
 }
 
 #[cfg(test)]
