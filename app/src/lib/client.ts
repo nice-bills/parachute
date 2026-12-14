@@ -2,7 +2,7 @@
 // Browser-side helpers: build Parachute transactions for the connected wallet.
 import { Connection, PublicKey, Transaction, TransactionInstruction, ComputeBudgetProgram, VersionedTransaction } from "@solana/web3.js";
 import { getAssociatedTokenAddressSync, createAssociatedTokenAccountIdempotentInstruction, createTransferCheckedInstruction, createRevokeInstruction, TOKEN_2022_PROGRAM_ID } from "@solana/spl-token";
-import { buyPolicyIx, depositIx, withdrawIx, ed25519Ix, sellBackIx, Quote, openLoanIx, repayLoanIx, LoanQuote, tokenizePolicyIx, listCoverIx, buyCoverIx, cancelListingIx, coverMintPda, coverAta, createPlanIx, renewPlanIx, stopPlanIx, planPda } from "./onchain";
+import { buyPolicyIx, depositIx, withdrawIx, ed25519Ix, sellBackIx, Quote, openLoanIx, repayLoanIx, LoanQuote, tokenizePolicyIx, listCoverIx, buyCoverIx, cancelListingIx, coverMintPda, coverAta, createPlanIx, renewPlanIx, stopPlanIx, planPda, createBackingIx, claimBackedCoverIx, closeBackingIx, backingPda } from "./onchain";
 
 export type SendFn = (tx: Transaction, c: Connection) => Promise<string>;
 
@@ -40,10 +40,14 @@ export function explainFailure(logs: string[] | null | undefined, err: unknown):
   if (/AccountNotInitialized|expected this account to be already initialized|InvalidAccountData|could not find account/i.test(all))
     return "This wallet has no test USDC yet. Tap More, then Get test USDC.";
   if (/already been processed/i.test(t)) return "That one already went through.";
+  if (/already in use/i.test(all) && /backed|BackedClaim|claim/i.test(all)) return "This wallet already has its free floor from this offer. Nothing was spent.";
   const anchor = all.match(/Error Message: ([^.\n]+)/)?.[1];
   if (anchor) {
     if (/expired/i.test(anchor)) return `The price was only held for a short time and ran out while you approved. ${again}`;
     if (/reserve this much/i.test(anchor)) return "The vault can't take on that much cover right now. Try a smaller amount.";
+    if (/offer has ended/i.test(anchor)) return "This free-floor offer has ended. Nothing was spent.";
+    if (/offer has no money left/i.test(anchor)) return "This free-floor offer has run out of money. Nothing was spent.";
+    if (/offer is still open/i.test(anchor)) return "This offer is still open. You can take back what's left once it ends.";
     return `Solana turned it down: ${anchor}.`;
   }
   if (/insufficient funds/i.test(all)) return "This wallet doesn't have enough test USDC for this. Tap More, then Get test USDC.";
@@ -280,4 +284,43 @@ export function buyListedIxs(buyer: PublicKey, l: { seller: string; policy: stri
 export function cancelListIxs(seller: PublicKey, policy: PublicKey) {
   const mint = coverMintPda(policy);
   return [cancelListingIx(seller, mint), createRevokeInstruction(coverAta(mint, seller), seller, [], TOKEN_2022_PROGRAM_ID)];
+}
+
+// ---------- creator-backed floors ----------
+
+/** Start a free-floor offer: the budget goes into the offer, and each wallet can claim one floor from it. */
+export function backIxs(
+  creator: PublicKey,
+  usdcMint: PublicKey,
+  t: { coveredMint: PublicKey; coverUsd: number; floorPct: number; tenorDays: number; maxPremium: bigint; openDays: number; budget: bigint },
+) {
+  const id = new BigUint64Array(1);
+  crypto.getRandomValues(id);
+  const backingId = id[0];
+  const ata = getAssociatedTokenAddressSync(usdcMint, creator);
+  return {
+    backing: backingPda(creator, backingId),
+    ixs: [
+      createBackingIx(
+        creator,
+        {
+          backingId, coveredMint: t.coveredMint, coverPerWallet: BigInt(Math.round(t.coverUsd * 1e6)), floorBps: 10_000 - t.floorPct * 100,
+          tenorDays: t.tenorDays, maxPremium: t.maxPremium, openDays: t.openDays, budget: t.budget,
+        },
+        usdcMint,
+        ata,
+      ),
+    ],
+  };
+}
+
+/** Claim a free floor: the oracle's signed price, then the claim. The offer pays; the wallet pays only the network fee. */
+export function claimBackedIxs(s: SignedQuote, backing: PublicKey): TransactionInstruction[] {
+  return [ed25519Ix(new PublicKey(s.oracle), b64(s.message), b64(s.signature)), claimBackedCoverIx(backing, parseQuote(s))];
+}
+
+/** After an offer ends, what is left goes back to the creator. */
+export function closeBackingIxs(creator: PublicKey, backing: PublicKey, usdcMint: PublicKey) {
+  const ata = getAssociatedTokenAddressSync(usdcMint, creator);
+  return [createAssociatedTokenAccountIdempotentInstruction(creator, ata, creator, usdcMint), closeBackingIx(creator, backing, ata)];
 }

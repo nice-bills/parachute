@@ -6,6 +6,8 @@ It works like travel insurance, but for a token you're holding this week.
 
 ![Buying a floor on BONK](docs/screenshots/cover.png)
 
+**Try it:** https://getparachute.onrender.com
+
 *Data by [CoinGecko API](https://www.coingecko.com/en/api). Runs on Solana devnet with test USDC.*
 
 ---
@@ -20,6 +22,8 @@ In CoinGecko's daily prices for the past year, **62 of 83 volatile Solana tokens
 
 - **Buy a token with a floor built in.** One slide swaps USDC into BONK, WIF or JUP and buys its cover, in the same transaction. The swap is priced from Jupiter's best mainnet route (CoinGecko when Jupiter can't be reached). On devnet it fills from a Parachute test pool at that price, in test tokens.
 - **Borrow without liquidation.** Put up BONK, WIF or JUP and get USDC now, for 7, 14 or 30 days. Pay back to get your tokens. If the price falls below the loan, you can walk away and keep the USDC; nothing is ever sold out from under you. The fee is priced from the token's CoinGecko history, like a floor.
+- **Free floors, paid for by a token's team.** A token's creator puts USDC aside on the Free floors page (`/back`) and picks the floor, how long each floor lasts, the cover per buyer and how many buyers. Each wallet can claim one free floor while the offer is open, priced fresh from CoinGecko and never above the most per buyer the creator set. When the offer ends, whatever wasn't used goes back to the creator. Every offer has its own link to share.
+- **A free crash-risk check.** Paste any Solana token's address or type its name on `/check`. No wallet needed. It says how often the token has ended a week (or a day, for new tokens) more than 10%, 20% or 30% lower, its worst week, the onchain warning signs (who can mint more or freeze wallets, how much the 10 biggest wallets hold, how much is in its pools) and what a floor under it costs. The same data is at `/api/risk?q=`.
 - **Cover you can trade.** Any open cover can become one token (Token-2022, with its name and terms on chain). Whoever holds it owns the cover: they get the payout and can sell it back, and they can send it or sell it to anyone for USDC, with the payment and the token swapped in one step.
 - **Cover that keeps itself going.** Choose "4 times", "8 times" or "12 times" and pay a budget once. A new cover starts each time the last one ends, on the same token, amount, floor and length, priced fresh from CoinGecko and never above the cap you saw. You see the cost each time, the cap and the most you can spend before you sign. Stop any time and the unspent budget comes straight back.
 - **Not a stop-loss.** A stop-loss sells your tokens the moment the price touches a level, so a quick dip can sell you at the bottom and you miss the bounce. A cover keeps your tokens and pays only if the price ends below your floor, on an average, so one bad minute can't set it off. The Cover page shows how many times a stop-loss at the same level would have sold you out on that token, and how often the price was back by the end.
@@ -88,7 +92,7 @@ In CoinGecko's daily prices for the past year, **62 of 83 volatile Solana tokens
 | Price signer (oracle, hosted) | [`9YsWtzHyMBdDsbiRb6wSQL81XqR3yxkXUmNUVWdbqWqG`](https://explorer.solana.com/address/9YsWtzHyMBdDsbiRb6wSQL81XqR3yxkXUmNUVWdbqWqG?cluster=devnet) |
 
 - Program source: [`program/programs/parachute/src/lib.rs`](program/programs/parachute/src/lib.rs).
-- [`program/deploy/parachute.so`](program/deploy/parachute.so) is byte-for-byte the deployed program. `solana program dump -u devnet 4YkSwpGscvPzYvd7ghuKXaEc6tqg7K9y8MKfX5sKtSNP out.so && sha256sum out.so program/deploy/parachute.so` prints `b5a09837e56eac39a49c47e34a0f39a9015dc755cc95cc2d9f45e8efd55593a4` for both.
+- [`program/deploy/parachute.so`](program/deploy/parachute.so) is byte-for-byte the deployed program. `solana program dump -u devnet 4YkSwpGscvPzYvd7ghuKXaEc6tqg7K9y8MKfX5sKtSNP out.so && sha256sum out.so program/deploy/parachute.so` prints `c60e53249f9274f9ca0e1b22610d240aad7fc92944b14e273e5ea675b9c77bc7` for both.
 - Public addresses are also in [`deploy.devnet.json`](deploy.devnet.json).
 
 ---
@@ -131,6 +135,7 @@ The Anchor program in [`lib.rs`](program/programs/parachute/src/lib.rs) holds th
 - **Loans:** `open_loan` checks a signed loan quote (collateral, principal, fee, strike, due date), moves the collateral into a program escrow and lends from the vault. `repay_loan` returns the collateral, until a grace day after the due date. After that, anyone can call `close_unpaid_loan` and the vault keeps the collateral.
 - **Cover tokens:** `tokenize_policy` mints one Token-2022 token with its name, symbol and link on chain, then gives up the right to mint more, and makes the token the policy's owner. From then on settlement and sell-back check who holds that one token. `list_cover` lets the holder approve a listing to move just that token; `buy_cover` pays the seller and moves the token in one step; `cancel_listing` takes it off sale.
 - **Auto-renew:** `create_plan` takes the budget into a USDC account owned by the plan itself and fixes the terms (token, amount, floor, length, most per period). `renew_plan` buys the next cover only after the last one has ended, only from a price-signer quote made for the plan's owner that matches those terms, and never above the cap; anyone can send it, and the cover belongs to the owner. `stop_plan` sends the rest of the budget back and closes the plan; only the owner can. The app sends the first cover in the same transaction as `create_plan`.
+- **Free floors:** `create_backing` moves the creator's budget into a USDC account owned by the offer and fixes its terms (token, cover per wallet, floor, length, most per wallet, when it closes). `claim_backed_cover` buys one cover for the wallet that signs, only from a price-signer quote made for that wallet that matches the terms and stays under the cap; it opens a record at `["backed", offer, wallet]`, so a second claim from the same wallet fails. `close_backing` sends the rest back to the creator, only after the offer has closed and only to the creator. Tested on devnet through the live site (`app/scripts/backing-e2e.ts`).
 - **Solana Actions (Blink):** [`/api/actions/cover`](app/src/app/api/actions/cover/route.ts) answers `GET` with the cover and its price, and `POST` with a ready-to-sign transaction (signed quote + ed25519 check + `buy_policy`, plus test USDC on devnet if the wallet has none). [`/actions.json`](app/src/app/actions.json/route.ts) maps it for Blink clients. Tested on devnet from a brand-new wallet.
 - **`publish_index`:** the price signer writes each token's current floor prices to an account at a fixed address (`["index", mint]`), so other Solana programs can read what protection costs. It's live for 10 tokens.
 
@@ -179,7 +184,7 @@ Then `npm run dev`, set your wallet to the local network, press **Get test USDC*
 
 ### 3. Host it always on (Modal)
 
-[`modal/parachute.py`](modal/parachute.py) builds the app into a container and keeps one copy running, so there is no warm-up. It reads its secrets from a Modal secret named `parachute` (`ORACLE_SEED`, `SITE_PASSWORD`, `COINGECKO_API_KEY`) and keeps the Explore table on a Modal Volume. That one running copy also settles ended covers and renews auto-renewing ones every few minutes.
+[`modal/parachute.py`](modal/parachute.py) builds the app into a container and keeps one copy running, so there is no warm-up. It reads its secrets from a Modal secret named `parachute` (`ORACLE_SEED`, `SITE_PASSWORD`, `COINGECKO_API_KEY`) and keeps the Explore table on a Modal Volume. `SITE_URL` sets the address that Blinks and cover tokens link to; the live site uses https://getparachute.onrender.com, a Render rewrite to the Modal app. That one running copy also settles ended covers and renews auto-renewing ones every few minutes.
 
 ```bash
 pip install modal
