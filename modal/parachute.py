@@ -5,7 +5,7 @@ The site's address is printed at the end, like https://<workspace>--parachute.mo
 
 Settings come from a Modal secret named "parachute" (create it in the Modal dashboard):
   ORACLE_SEED          the same value as on Render, so the price signer stays 9YsW…
-  SITE_PASSWORD        the private-preview password (leave it out to open the site)
+  SITE_PASSWORD        no longer used: the site is public, so web() drops it before starting
   COINGECKO_API_KEY    the CoinGecko key (or COINGECKO_DEMO_KEY for a demo key)
 """
 from pathlib import Path
@@ -60,4 +60,9 @@ data = modal.Volume.from_name("parachute-data", create_if_missing=True)
 @modal.concurrent(max_inputs=200)
 @modal.web_server(3000, startup_timeout=180, label="parachute")
 def web():
-    subprocess.Popen("cd /app && exec npx next start -p 3000 -H 0.0.0.0", shell=True)
+    import os
+
+    # The site is public (since Dec 14), so the preview password is left out even if
+    # the "parachute" secret still holds one.
+    env = {k: v for k, v in os.environ.items() if k != "SITE_PASSWORD"}
+    subprocess.Popen("cd /app && exec npx next start -p 3000 -H 0.0.0.0", shell=True, env=env)
