@@ -51,6 +51,8 @@ export default function Policies() {
   const [offer, setOffer] = useState<Offer | null>(null);
   const [usdcMint, setUsdcMint] = useState<string | null>(null);
   const [all, setAll] = useState<P[]>([]);
+  // Until the first list arrives, show dots instead of a 0 that looks real.
+  const [loaded, setLoaded] = useState(false);
   const [view, setView] = useState<View>("All");
   // The open send or sell form, if any, and what's typed in it.
   const [panel, setPanel] = useState<{ address: string; kind: "send" | "list" } | null>(null);
@@ -71,16 +73,32 @@ export default function Policies() {
     loadPlans();
   }, [loadPlans]);
 
-  const load = useCallback(async () => {
-    const v = await fetch("/api/vault").then((r) => r.json());
-    if (v.policies) setAll(v.policies);
+  const load = useCallback(async (): Promise<boolean> => {
+    const v = await fetch("/api/vault", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null);
+    if (!v?.policies) return false;
+    setAll(v.policies);
+    setLoaded(true);
     if (v.usdcMint) setUsdcMint(v.usdcMint);
     setNow(Date.now());
+    return true;
   }, []);
   useEffect(() => {
-    load();
+    let stop = false;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    // A slow phone network can fail the first try: try again after 3 seconds, not 30.
+    const first = async (n: number) => {
+      if (stop || (await load()) || n >= 5) return;
+      retry = setTimeout(() => first(n + 1), 3_000);
+    };
+    first(0);
     const t = setInterval(load, 30_000);
-    return () => clearInterval(t);
+    return () => {
+      stop = true;
+      clearInterval(t);
+      if (retry) clearTimeout(retry);
+    };
   }, [load]);
   useEffect(() => {
     const missing = [...new Set(all.map((p) => p.mint))].filter((m) => !names[m]);
@@ -346,11 +364,11 @@ export default function Policies() {
       <div className="grid grid-cols-2 gap-3">
         <div className="card">
           <div className="text-sm text-ink-2">Open now</div>
-          <div className="big text-[52px] text-ink">{open}</div>
+          <div className="big text-[52px] text-ink">{loaded ? open : "…"}</div>
         </div>
         <div className="card">
           <div className="text-sm text-ink-2">Paid out</div>
-          <div className="big text-[52px] text-accent">{fmtUsd(paidTotal, 0)}</div>
+          <div className="big text-[52px] text-accent">{loaded ? fmtUsd(paidTotal, 0) : "…"}</div>
         </div>
       </div>
       {plans.length > 0 && (
@@ -480,7 +498,7 @@ export default function Policies() {
           </article>
         ))}
       </div>
-      {!list.length && <p className="card p-8 text-center text-sm text-ink-3">{view === "For sale" ? "Nothing is for sale right now." : "No covers yet."}</p>}
+      {!list.length && <p className="card p-8 text-center text-sm text-ink-3">{!loaded ? "Loading covers…" : view === "For sale" ? "Nothing is for sale right now." : "No covers yet."}</p>}
       <p className="px-2 text-xs text-ink-3">
         Before it ends, the owner can sell a cover back to the vault at a price signed from CoinGecko&apos;s price now. Anyone can settle a cover once it ends. It settles on the
         average CoinGecko price over its last hours, and the program checks the signed price before it pays. An owner can also make a cover into a token: whoever
