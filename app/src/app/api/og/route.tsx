@@ -21,7 +21,6 @@ export async function GET(req: Request) {
   } catch {
     // Unknown token: still draw a picture, just without a price.
   }
-  const length = days === 1 ? "1 day" : "7 days";
 
   return new ImageResponse(
     (
