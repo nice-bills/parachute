@@ -36,7 +36,7 @@ export async function GET(req: Request) {
             <div style={{ display: "flex", fontSize: 76, fontWeight: 800, letterSpacing: -2 }}>{`Protect your ${sym}`}</div>
           </div>
           <div style={{ display: "flex", fontSize: 38, color: "#45423c", marginTop: 26, lineHeight: 1.3 }}>
-            {`If ${sym} falls more than 10% in the next ${length}, you get paid in USDC.`}
+            {`If ${sym} falls more than 10% in ${days === 1 ? "the next day" : "the next 7 days"}, you get paid in USDC.`}
           </div>
           <div style={{ display: "flex", marginTop: 34, gap: 18 }}>
             {price ? (

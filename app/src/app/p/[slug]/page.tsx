@@ -21,7 +21,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { token, days } = parseSlug((await params).slug);
   const sym = await quotesFor(token, { facts: false }).then((t) => t.coin.symbol.toUpperCase()).catch(() => token.toUpperCase());
   const title = `Protect your ${sym} for ${length(days)} | Parachute`;
-  const description = `If ${sym} falls more than 10% in the next ${length(days)}, you get paid in USDC. Priced from a year of CoinGecko prices. Solana devnet, test USDC.`;
+  const description = `If ${sym} falls more than 10% in ${days === 1 ? "the next day" : "the next 7 days"}, you get paid in USDC. Priced from a year of CoinGecko prices. Solana devnet, test USDC.`;
   const image = `${site()}/api/og?token=${encodeURIComponent(token)}&days=${days}`;
   return {
     title,
@@ -54,7 +54,7 @@ async function Card({ params }: Props) {
         <h1 className="text-3xl font-extrabold tracking-tight">Protect your {sym}</h1>
       </div>
       <p className="mt-4 text-lg text-ink-2">
-        If {sym} falls more than 10% in the next {length(days)}, you get paid in USDC. You can pick a different floor before you buy.
+        If {sym} falls more than 10% in {days === 1 ? "the next day" : "the next 7 days"}, you get paid in USDC. You can pick a different floor before you buy.
       </p>
       {q?.ok ? <p className="mt-3 text-ink-2">Today it costs <span className="num font-bold text-ink">{usd(q.rate * 1000)}</span> to protect $1,000.</p> : null}
       <div className="mt-6 flex flex-wrap gap-3">
