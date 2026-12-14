@@ -9,6 +9,9 @@ import { parseSlug } from "@/lib/share";
 // does and a button to get it. The picture X shows comes from /api/og.
 type Props = { params: Promise<{ slug: string }> };
 
+// Every share link is different, so the page is built when it is opened.
+export const instant = false;
+
 const site = () => (process.env.SITE_URL || "https://getparachute.onrender.com").replace(/\/+$/, "");
 const usd = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const length = (days: number) => (days === 1 ? "1 day" : "7 days");
