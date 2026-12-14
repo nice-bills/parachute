@@ -32,7 +32,7 @@ const MORE: [string, string, string][] = [
   ["/explore", "Markets", "Every token and its floor prices"],
   ["/report", "This week", "What crashed and what paid"],
   ["/proof", "Proof", "36,057 past floors, checked"],
-  ["/red-team", "Try to cheat it", "28 attacks, all refused"],
+  ["/red-team", "Try to cheat it", "Every attack refused"],
 ];
 
 export default function Nav() {

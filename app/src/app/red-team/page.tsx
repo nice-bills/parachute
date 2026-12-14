@@ -9,7 +9,7 @@ type Attack = {
   how: string;
   expect: string;
   got: string;
-  refused: boolean;
+  refused: boolean | null;
   logs: string[];
 };
 type R = {
@@ -60,7 +60,9 @@ export default function RedTeam() {
   const move = (dump * h) / win;
   const needed = 10; // smallest floor is 10% below the start price
 
-  const refused = r && !r.error ? r.results.filter((x) => x.refused).length : 0;
+  const refused = r && !r.error ? r.results.filter((x) => x.refused === true).length : 0;
+  const tried = r && !r.error ? r.results.filter((x) => x.refused !== null).length : 0;
+  const skipped = r && !r.error ? r.results.length - tried : 0;
 
   return (
     <div className="space-y-8">
@@ -85,11 +87,16 @@ export default function RedTeam() {
           <section className="card flex flex-wrap items-center justify-between gap-4">
             <div>
               <div className="font-display text-[48px] font-extrabold leading-none tracking-[-0.04em] text-good num md:text-[56px]">
-                {refused} of {r.results.length}
+                {refused} of {tried}
               </div>
               <div className="text-ink-2">
                 attacks refused by the program
               </div>
+              {skipped > 0 && (
+                <div className="text-xs text-ink-3 mt-1">
+                  {skipped} more didn&apos;t run: there was nothing on devnet to aim them at just now.
+                </div>
+              )}
             </div>
             <button
               onClick={run}
@@ -119,9 +126,9 @@ export default function RedTeam() {
                   onClick={() => setOpen(open === i ? null : i)}
                 >
                   <span
-                    className={`text-lg ${a.refused ? "text-good" : "text-bad"}`}
+                    className={`text-lg ${a.refused === null ? "text-ink-3" : a.refused ? "text-good" : "text-bad"}`}
                   >
-                    {a.refused ? "✓" : "✗"}
+                    {a.refused === null ? "–" : a.refused ? "✓" : "✗"}
                   </span>
                   <span className="flex-1 text-ink text-sm">{a.name}</span>
                   <span className="text-ink-3 text-xs">
@@ -134,7 +141,7 @@ export default function RedTeam() {
                     <p>
                       <span className="text-ink-3">Program said </span>
                       <span
-                        className={`font-mono ${a.refused ? "text-good" : "text-bad"}`}
+                        className={`font-mono ${a.refused === null ? "text-ink-3" : a.refused ? "text-good" : "text-bad"}`}
                       >
                         {a.got}
                       </span>
