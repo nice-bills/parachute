@@ -3,6 +3,7 @@
 import { Connection, PublicKey, Transaction, TransactionInstruction, ComputeBudgetProgram, VersionedTransaction } from "@solana/web3.js";
 import { getAssociatedTokenAddressSync, createAssociatedTokenAccountIdempotentInstruction, createTransferCheckedInstruction, createRevokeInstruction, TOKEN_2022_PROGRAM_ID } from "@solana/spl-token";
 import { buyPolicyIx, depositIx, withdrawIx, ed25519Ix, sellBackIx, Quote, openLoanIx, repayLoanIx, LoanQuote, tokenizePolicyIx, listCoverIx, buyCoverIx, cancelListingIx, coverMintPda, coverAta, createPlanIx, renewPlanIx, stopPlanIx, planPda, createBackingIx, claimBackedCoverIx, closeBackingIx, backingPda } from "./onchain";
+import { shareSlug } from "./share";
 
 export type SendFn = (tx: Transaction, c: Connection) => Promise<string>;
 
@@ -235,9 +236,9 @@ export async function sendSigned(c: Connection, txs: Transaction[]) {
   );
 }
 
-/** A link that opens Parachute's cover Blink for a token: buy it from the post, on devnet. */
-export const blinkLink = (origin: string, token: string, days: 1 | 7 = 7) =>
-  `https://dial.to/?action=${encodeURIComponent(`solana-action:${origin}/api/actions/cover?token=${encodeURIComponent(token)}&days=${days}`)}&cluster=devnet`;
+/** A short link to share a floor on a token (getparachute.onrender.com/p/bonk). X shows it with a
+ * picture, and wallets that show Blinks open it as one. */
+export const blinkLink = (origin: string, token: string, days: 1 | 7 = 7) => `${origin}/p/${shareSlug(token, days)}`;
 
 /** Open X with a post ready to send. The person still presses Post themselves. */
 export const xPostLink = (text: string, url: string) => `https://x.com/intent/post?text=${encodeURIComponent(text)}&url=${encodeURIComponent(url)}`;
