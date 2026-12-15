@@ -36,9 +36,9 @@ export function Segmented<T extends string | number>({
           key={String(o)}
           aria-pressed={value === o}
           onClick={() => onChange(o)}
-          className={`min-h-10 shrink-0 rounded-full px-4 text-sm font-semibold num transition-[background-color,color,box-shadow] duration-150 ${wide ? "flex-1" : ""} ${
-            value === o ? "seg-on" : "text-ink-2 hover:text-ink"
-          }`}
+          className={`min-h-10 shrink-0 rounded-full font-semibold num transition-[background-color,color,box-shadow] duration-150 ${
+            wide ? "flex-1 px-2.5 text-xs sm:px-4 sm:text-sm" : "px-3.5 text-sm sm:px-4"
+          } ${value === o ? "seg-on" : "text-ink-2 hover:text-ink"}`}
         >
           {render ? render(o) : o}
         </button>

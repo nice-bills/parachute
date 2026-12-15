@@ -1,7 +1,8 @@
 import { NextResponse, connection as dynamicRequest } from "next/server";
 import { PublicKey } from "@solana/web3.js";
 import { connection, readConfig } from "@/lib/server/chain";
-import { decodeLp, lpPda } from "@/lib/onchain";
+import { readBook } from "@/lib/server/loans";
+import { PROGRAM_ID, decodeLp, lpPda } from "@/lib/onchain";
 
 // One depositor's position: shares, what they're worth now, and how much they put in
 // (net of withdrawals), read from the deposit and withdraw transactions on chain.
@@ -9,17 +10,22 @@ export async function GET(req: Request) {
   await dynamicRequest();
   try {
     const owner = new PublicKey(new URL(req.url).searchParams.get("wallet") ?? "");
-    const cfg = await readConfig();
+    const [cfg, book] = await Promise.all([readConfig(), readBook().catch(() => null)]);
     const lp = lpPda(owner);
-    const acc = await connection.getAccountInfo(lp);
-    const shares = acc ? Number(decodeLp(acc.data).shares) / 1e6 : 0;
-    const nav = Number((await connection.getTokenAccountBalance(cfg.vault)).value.amount) / 1e6;
+    const [acc, vaultBal] = await Promise.all([
+      connection.getAccountInfo(lp),
+      connection.getTokenAccountBalance(cfg.vault),
+    ]);
+    const validLp = acc && acc.owner.equals(PROGRAM_ID);
+    const shares = validLp ? Number(decodeLp(acc.data).shares) / 1e6 : 0;
+    const cash = Number(vaultBal.value.amount) / 1e6;
+    const nav = cash + (book?.lent ?? 0);
     const totalShares = Number(cfg.totalShares) / 1e6;
     const sharePrice = totalShares ? nav / totalShares : 1;
 
     let netIn = 0;
     let first: number | null = null;
-    if (acc) {
+    if (validLp) {
       const sigs = await connection.getSignaturesForAddress(lp, { limit: 200 });
       const txs = await connection.getParsedTransactions(sigs.map((s) => s.signature), { maxSupportedTransactionVersion: 0 });
       const mint = cfg.usdcMint.toBase58();

@@ -51,10 +51,10 @@ export async function onchainFacts(mint: string, pools?: PoolInfo[], info?: Toke
   };
 }
 
-export async function onchainToken(mint: string): Promise<OnchainToken> {
+export async function onchainToken(mint: string, opts: { fresh?: boolean } = {}): Promise<OnchainToken> {
   if (!onchainAvailable()) throw new Error("Cover by address needs the CoinGecko onchain API, which isn't set up on this server.");
   const [px, pools, info] = await Promise.all([
-    onchainPrices([mint]),
+    onchainPrices([mint], { fresh: opts.fresh }),
     topPools(mint).catch(() => [] as PoolInfo[]),
     tokenInfo(mint).catch(() => null),
   ]);

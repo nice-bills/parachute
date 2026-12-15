@@ -3,7 +3,7 @@
 // free floor on that token while the offer is open: if the token drops past the floor, that
 // wallet gets paid back. Whatever isn't used goes back to the creator when the offer ends.
 import Dock from "@/components/Dock";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { PublicKey } from "@solana/web3.js";
 import { useConnectSheet, useTxFinished } from "@/components/WalletConnect";
@@ -18,6 +18,12 @@ type Offer = {
   endsAt: number; open: boolean; claimedByYou?: boolean;
 };
 type Price = { symbol: string; name: string; mint: string; perBuyer: number };
+type TokenPreview = {
+  error?: string;
+  refusal?: string | null;
+  coin?: { symbol: string; name: string; mint: string | null };
+  grid?: { tenor: number; floorPct: number; ok: boolean; reason?: string; rate: number }[];
+};
 
 const FLOORS = [10, 20, 30] as const;
 const LENGTHS = [1, 3, 7] as const;
@@ -36,6 +42,95 @@ function endsIn(endsAt: number, now: number) {
   if (s <= 0) return "ended";
   const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
   return d ? `ends in ${d}d ${h}h` : h ? `ends in ${h}h ${m}m` : `ends in ${m}m`;
+}
+
+function OfferCard({
+  o,
+  big,
+  me,
+  now,
+  busy,
+  link,
+  onClaim,
+  onTakeBack,
+  onCopy,
+}: {
+  o: Offer;
+  big?: boolean;
+  me?: string;
+  now: number;
+  busy: string | null;
+  link: (id: string) => string;
+  onClaim: (o: Offer) => void;
+  onTakeBack: (o: Offer) => void;
+  onCopy: (o: Offer) => void;
+}) {
+  const sym = o.symbol ?? short(o.mint);
+  const mine = me === o.creator;
+  const ended = o.endsAt <= now / 1000;
+  const claimable = o.open && !ended && o.claimsLeft > 0 && o.left >= o.maxPremium;
+  return (
+    <article className="card space-y-3">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className={`${big ? "text-[20px]" : "text-[17px]"} font-bold text-ink`}>Free {o.floorPct}% floor on {sym}</p>
+          <p className="text-sm text-ink-2">
+            Paid for by {mine ? "you" : short(o.creator)} · {ended ? "ended" : endsIn(o.endsAt, now)}
+          </p>
+        </div>
+        {o.claimedByYou ? (
+          <Pill tone="good">You have yours</Pill>
+        ) : claimable ? (
+          <Pill tone="accent">{o.claimsLeft} left</Pill>
+        ) : (
+          <Pill>{ended ? "Ended" : !o.open ? "Closed" : "All claimed"}</Pill>
+        )}
+      </div>
+      <p className="text-[15px] leading-relaxed text-ink">
+        If {sym} falls more than {o.floorPct}% in the {days(o.tenorDays)} after you claim, you get up to{" "}
+        <span className="font-bold text-accent num">{fmtUsd(o.upTo, 0)}</span> back. It costs you nothing. One per wallet.
+      </p>
+      {o.claimedByYou ? null : claimable ? (
+        <button onClick={() => onClaim(o)} disabled={busy === o.address} className="btn-accent min-h-11 w-full">
+          {busy === o.address ? "Claiming…" : me ? "Claim my free floor" : "Connect a wallet to claim"}
+        </button>
+      ) : null}
+      {mine && (
+        <div className="space-y-2 border-t border-line pt-3 text-sm">
+          <div className="grid grid-cols-2 gap-y-1 num">
+            <span className="text-ink-2">Claimed</span>
+            <span className="text-right text-ink">{o.claims}</span>
+            <span className="text-ink-2">Spent</span>
+            <span className="text-right text-ink">{fmtUsd(o.spent)}</span>
+            <span className="text-ink-2">Still set aside</span>
+            <span className="text-right text-ink">{fmtUsd(o.left)}</span>
+          </div>
+          {ended ? (
+            <button onClick={() => onTakeBack(o)} disabled={busy === o.address} className="btn-quiet min-h-11 w-full">
+              Take back {fmtUsd(o.left)}
+            </button>
+          ) : (
+            <p className="text-xs text-ink-3">You can take back what&apos;s left once the offer ends.</p>
+          )}
+        </div>
+      )}
+      {big && (
+        <div className="grid grid-cols-2 gap-2">
+          <button onClick={() => onCopy(o)} className="btn-quiet min-h-11">
+            Copy link
+          </button>
+          <a
+            className="btn-quiet min-h-11"
+            target="_blank"
+            rel="noreferrer"
+            href={xPostLink(`Holding ${sym}? Claim a free ${o.floorPct}% floor for ${days(o.tenorDays)}, paid for by the team:`, link(o.address))}
+          >
+            Post on X
+          </a>
+        </div>
+      )}
+    </article>
+  );
 }
 
 export default function Back() {
@@ -59,8 +154,24 @@ export default function Back() {
   const [cover, setCover] = useState<(typeof COVERS)[number]>(100);
   const [buyers, setBuyers] = useState("20");
   const [openDays, setOpenDays] = useState<(typeof OPEN_FOR)[number]>(3);
-  const [price, setPrice] = useState<Price | null>(null);
-  const [priceErr, setPriceErr] = useState<string | null>(null);
+  const [tokData, setTokData] = useState<TokenPreview | null>(null);
+  const [tokErr, setTokErr] = useState<string | null>(null);
+
+  const { price, priceErr } = useMemo<{ price: Price | null; priceErr: string | null }>(() => {
+    if (!token.trim()) return { price: null, priceErr: null };
+    if (tokErr) return { price: null, priceErr: tokErr };
+    if (!tokData) return { price: null, priceErr: null };
+    if (tokData.error) return { price: null, priceErr: tokData.error };
+    if (tokData.refusal) return { price: null, priceErr: tokData.refusal };
+    if (!tokData.coin?.mint) return { price: null, priceErr: "This token has no Solana mint address on CoinGecko." };
+    const q = tokData.grid?.find((g) => g.tenor === tenor && g.floorPct === floorPct);
+    if (!q) return { price: null, priceErr: "Not offered at this length and floor." };
+    if (!q.ok) return { price: null, priceErr: q.reason ?? "Not offered at this floor." };
+    return {
+      price: { symbol: tokData.coin.symbol.toUpperCase(), name: tokData.coin.name, mint: tokData.coin.mint, perBuyer: q.rate * cover },
+      priceErr: null,
+    };
+  }, [token, tokData, tokErr, tenor, floorPct, cover]);
 
   const n = Math.max(0, Math.floor(Number(buyers) || 0));
   const maxPremium = price ? Math.ceil(price.perBuyer * HEADROOM * 100) / 100 : 0;
@@ -95,31 +206,33 @@ export default function Back() {
     loadFunds();
   }, [loadFunds]);
 
-  // What one free floor costs today, so the creator sees the budget before anything is sent.
+  // Live CoinGecko preview for anyone, even before connecting a wallet.
   useEffect(() => {
-    if (!publicKey || !token.trim()) return setPrice(null);
+    const q = token.trim();
+    if (!q) {
+      setTokData(null);
+      setTokErr(null);
+      return;
+    }
     let live = true;
     const t = setTimeout(async () => {
-      setPriceErr(null);
-      const r = await fetch("/api/quote", {
-        method: "POST",
-        body: JSON.stringify({ coin: token.trim(), tenor, floorPct, coverUsd: cover, buyer: publicKey.toBase58() }),
-      })
-        .then((r) => r.json())
-        .catch(() => ({ error: "Couldn't reach the price right now. Try again in a moment." }));
+      setTokErr(null);
+      const r = (await fetch(`/api/token?q=${encodeURIComponent(q)}`)
+        .then((res) => res.json())
+        .catch(() => ({ error: "Couldn't reach the price right now. Try again in a moment." }))) as TokenPreview;
       if (!live) return;
       if (r.error) {
-        setPrice(null);
-        setPriceErr(r.error);
+        setTokData(null);
+        setTokErr(r.error);
       } else {
-        setPrice({ symbol: r.coin.symbol.toUpperCase(), name: r.coin.name, mint: r.coin.mint, perBuyer: r.pricing.rate * cover });
+        setTokData(r);
       }
-    }, 500);
+    }, 400);
     return () => {
       live = false;
       clearTimeout(t);
     };
-  }, [token, tenor, floorPct, cover, publicKey]);
+  }, [token]);
 
   useTxFinished(
     useCallback(
@@ -194,72 +307,34 @@ export default function Back() {
     }
   }
 
+  async function getTestFunds() {
+    if (!publicKey) return;
+    setBusy("faucet");
+    setMsg(null);
+    try {
+      const r = await fetch("/api/faucet", { method: "POST", body: JSON.stringify({ owner: publicKey.toBase58() }) }).then((res) => res.json());
+      if (r.error) throw new Error(r.error);
+      await new Promise((ok) => setTimeout(ok, 1500));
+      await loadFunds();
+      setMsg("Sent 1,000 test USDC to your wallet.");
+    } catch (e) {
+      setMsg((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
   const link = (id: string) => `${typeof window === "undefined" ? "" : window.location.origin}/back?id=${id}`;
   const focused = focus ? offers.find((o) => o.address === focus) : null;
   const rest = offers.filter((o) => o.address !== focus);
   const short$ = funds && budget > funds.usdc;
-
-  function OfferCard({ o, big }: { o: Offer; big?: boolean }) {
-    const sym = o.symbol ?? short(o.mint);
-    const mine = publicKey?.toBase58() === o.creator;
-    const ended = o.endsAt <= now / 1000;
-    return (
-      <article className="card space-y-3">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <p className={`${big ? "text-[20px]" : "text-[17px]"} font-bold text-ink`}>Free {o.floorPct}% floor on {sym}</p>
-            <p className="text-sm text-ink-2">
-              Paid for by {mine ? "you" : short(o.creator)} · {ended ? "ended" : endsIn(o.endsAt, now)}
-            </p>
-          </div>
-          {o.claimedByYou ? <Pill tone="good">You have yours</Pill> : o.open && !ended ? <Pill tone="accent">{o.claimsLeft} left</Pill> : <Pill>Closed</Pill>}
-        </div>
-        <p className="text-[15px] leading-relaxed text-ink">
-          If {sym} falls more than {o.floorPct}% in the {days(o.tenorDays)} after you claim, you get up to{" "}
-          <span className="font-bold text-accent num">{fmtUsd(o.upTo, 0)}</span> back. It costs you nothing. One per wallet.
-        </p>
-        {o.claimedByYou ? null : o.open && !ended ? (
-          <button onClick={() => claim(o)} disabled={busy === o.address} className="btn-accent min-h-11 w-full">
-            {busy === o.address ? "Claiming…" : publicKey ? "Claim my free floor" : "Connect a wallet to claim"}
-          </button>
-        ) : null}
-        {mine && (
-          <div className="space-y-2 border-t border-line pt-3 text-sm">
-            <div className="grid grid-cols-2 gap-y-1 num">
-              <span className="text-ink-2">Claimed</span>
-              <span className="text-right text-ink">{o.claims}</span>
-              <span className="text-ink-2">Spent</span>
-              <span className="text-right text-ink">{fmtUsd(o.spent)}</span>
-              <span className="text-ink-2">Still set aside</span>
-              <span className="text-right text-ink">{fmtUsd(o.left)}</span>
-            </div>
-            {ended ? (
-              <button onClick={() => takeBack(o)} disabled={busy === o.address} className="btn-quiet min-h-11 w-full">
-                Take back {fmtUsd(o.left)}
-              </button>
-            ) : (
-              <p className="text-xs text-ink-3">You can take back what&apos;s left once the offer ends.</p>
-            )}
-          </div>
-        )}
-        {big && (
-          <div className="grid grid-cols-2 gap-2">
-            <button onClick={() => navigator.clipboard?.writeText(link(o.address)).then(() => setMsg("Link copied."))} className="btn-quiet min-h-11">
-              Copy link
-            </button>
-            <a
-              className="btn-quiet min-h-11"
-              target="_blank"
-              rel="noreferrer"
-              href={xPostLink(`Holding ${sym}? Claim a free ${o.floorPct}% floor for ${days(o.tenorDays)}, paid for by the team:`, link(o.address))}
-            >
-              Post on X
-            </a>
-          </div>
-        )}
-      </article>
-    );
-  }
+  const me = publicKey?.toBase58();
+  const copyOffer = (o: Offer) => {
+    navigator.clipboard
+      ?.writeText(link(o.address))
+      .then(() => setMsg("Link copied."))
+      .catch(() => {});
+  };
 
   return (
     <div className="space-y-4">
@@ -276,7 +351,7 @@ export default function Back() {
       )}
 
       {started && focused && <p className="px-2 text-sm text-ink-2">Your offer is live. Share this link so your buyers can claim.</p>}
-      {focused && <OfferCard o={focused} big />}
+      {focused && <OfferCard o={focused} big me={me} now={now} busy={busy} link={link} onClaim={claim} onTakeBack={takeBack} onCopy={copyOffer} />}
       {focus && !focused && !loaded && <p className="card p-6 text-center text-sm text-ink-3">Loading the offer…</p>}
       {focus && !focused && loaded && <p className="card p-6 text-center text-sm text-ink-3">That offer wasn&apos;t found. It may have closed.</p>}
 
@@ -313,11 +388,7 @@ export default function Back() {
           </div>
         </div>
 
-        {!publicKey ? (
-          <button onClick={openConnect} className="btn-accent min-h-11 w-full">
-            Connect a wallet to see the cost
-          </button>
-        ) : priceErr ? (
+        {priceErr ? (
           <p className="text-sm text-bad">{priceErr}</p>
         ) : price ? (
           <div className="space-y-3 border-t border-line pt-3">
@@ -329,16 +400,30 @@ export default function Back() {
               <span className="text-ink-2">You put in now</span>
               <span className="big text-[32px] text-ink num">{fmtUsd(budget)}</span>
             </div>
-            <p className="text-xs text-ink-3">
-              Test USDC on devnet. What isn&apos;t used comes back to you after {days(openDays)}.
-              {short$ ? " Your wallet doesn't have enough test USDC: tap More, then Get test USDC." : ""}
-            </p>
-            <div className="hidden lg:block">
-              <SlideToConfirm label="Slide to start the offer" right={fmtUsd(budget)} onConfirm={start} disabled={!usdcMint || n < 1 || !!short$} busy={busy === "start" ? "Starting…" : undefined} />
-            </div>
+            <p className="text-xs text-ink-3">Test USDC on devnet. What isn&apos;t used comes back to you after {days(openDays)}.</p>
+            {short$ && (
+              <p className="text-xs text-warn">
+                Your wallet has {fmtUsd(funds.usdc)} test USDC and needs {fmtUsd(budget)}.{" "}
+                <button onClick={getTestFunds} disabled={busy === "faucet"} className="font-semibold text-accent underline disabled:opacity-50">
+                  {busy === "faucet" ? "Sending…" : "Get test USDC"}
+                </button>{" "}
+                (or open the top-right ··· menu on desktop / More on mobile).
+              </p>
+            )}
+            {!publicKey ? (
+              <button onClick={openConnect} className="btn-accent min-h-11 w-full">
+                Connect a wallet to start the offer
+              </button>
+            ) : (
+              <div className="hidden lg:block">
+                <SlideToConfirm label="Slide to start the offer" right={fmtUsd(budget)} onConfirm={start} disabled={!usdcMint || n < 1 || !!short$} busy={busy === "start" ? "Starting…" : undefined} />
+              </div>
+            )}
           </div>
-        ) : (
+        ) : token.trim() ? (
           <p className="text-sm text-ink-3">Working out the cost…</p>
+        ) : (
+          <p className="text-sm text-ink-3">Enter a token name or Solana mint address to see the cost.</p>
         )}
       </section>
 
@@ -346,7 +431,7 @@ export default function Back() {
         <section className="space-y-3">
           <h2 className="px-2 text-[17px] font-bold text-ink">Offers you can claim</h2>
           {rest.map((o) => (
-            <OfferCard key={o.address} o={o} />
+            <OfferCard key={o.address} o={o} me={me} now={now} busy={busy} link={link} onClaim={claim} onTakeBack={takeBack} onCopy={copyOffer} />
           ))}
         </section>
       )}

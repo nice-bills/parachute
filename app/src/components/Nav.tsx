@@ -35,12 +35,34 @@ const MORE: [string, string, string][] = [
   ["/red-team", "Try to cheat it", "Every attack refused"],
 ];
 
+const DESKTOP_TABS = new Set(TABS.map(([href]) => href));
+const DESKTOP_MORE = MORE.filter(([href]) => !DESKTOP_TABS.has(href));
+
 export default function Nav() {
   const path = usePathname();
   const { publicKey } = useWallet();
   const [msg, setMsg] = useState<string | null>(null);
   const [menu, setMenu] = useState(false);
   const dock = useRef<HTMLDivElement>(null);
+  const desktopMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!menu) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMenu(false);
+    };
+    const onPointerDown = (e: PointerEvent) => {
+      if (desktopMenuRef.current && desktopMenuRef.current.offsetParent !== null && !desktopMenuRef.current.contains(e.target as Node)) {
+        setMenu(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", onPointerDown);
+    };
+  }, [menu]);
 
   // Tell the page how tall the dock is, so its bottom padding always clears it.
   useEffect(() => {
@@ -67,9 +89,9 @@ export default function Nav() {
   const on = (href: string) => (href === "/" ? path === "/" : path.startsWith(href));
   const moreOn = MORE.some(([h]) => on(h));
 
-  const moreList = (
+  const renderMoreList = (items: typeof MORE) => (
     <>
-      {MORE.map(([href, label, sub]) => (
+      {items.map(([href, label, sub]) => (
         <Link
           key={href}
           href={href}
@@ -118,7 +140,7 @@ export default function Nav() {
           <div className="ml-auto flex items-center gap-2">
             <ConnectButton />
             {/* On a computer the extra pages sit behind this button; on a phone they're under More in the dock. */}
-            <div className="relative hidden lg:block">
+            <div ref={desktopMenuRef} className="relative hidden lg:block">
               <button
                 onClick={() => setMenu(!menu)}
                 aria-label={menu ? "Close menu" : "More pages"}
@@ -131,7 +153,7 @@ export default function Nav() {
                   <circle cx="19" cy="12" r="1.8" />
                 </svg>
               </button>
-              {menu && <div className="sheet absolute right-0 top-[calc(100%+8px)] z-40 w-64 space-y-0.5 rounded-3xl bg-surface p-2 shadow-[0_24px_60px_-20px_rgb(0_0_0/0.7)]">{moreList}</div>}
+              {menu && <div className="sheet absolute right-0 top-[calc(100%+8px)] z-40 w-64 space-y-0.5 rounded-3xl bg-surface p-2 shadow-[0_24px_60px_-20px_rgb(0_0_0/0.7)]">{renderMoreList(DESKTOP_MORE)}</div>}
             </div>
           </div>
         </div>
@@ -142,8 +164,8 @@ export default function Nav() {
       {menu && (
         <div className="fixed inset-0 z-40 lg:hidden" role="dialog" aria-modal="true" aria-label="More pages">
           <button aria-label="Close" onClick={() => setMenu(false)} className="absolute inset-0 bg-black/60" />
-          <div className="sheet absolute inset-x-3 space-y-0.5 rounded-[28px] bg-surface p-2" style={{ bottom: "calc(var(--dock-h, 5.5rem) + 0.5rem)" }}>
-            {moreList}
+          <div className="sheet absolute inset-x-3 max-h-[72dvh] overflow-y-auto space-y-0.5 rounded-[28px] bg-surface p-2" style={{ bottom: "calc(var(--dock-h, 5.5rem) + 0.5rem)" }}>
+            {renderMoreList(MORE)}
           </div>
         </div>
       )}

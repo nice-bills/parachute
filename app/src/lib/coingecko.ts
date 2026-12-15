@@ -38,16 +38,21 @@ export async function cg<T = unknown>(path: string, opts: { ttlKey?: string; ret
     const wait = Math.max(0, last + MIN_GAP_MS - Date.now());
     if (wait) await new Promise((r) => setTimeout(r, wait));
     last = Date.now();
-    const res = await fetch(BASE + path, { headers: { accept: "application/json", ...HEADERS } });
+    const res = await fetch(BASE + path, {
+      headers: { accept: "application/json", ...HEADERS },
+      signal: AbortSignal.timeout(10_000),
+    });
     return res;
   };
-  let tries = opts.retries ?? 4;
+  const isBatch = Boolean(process.env.CG_BATCH);
+  let tries = isBatch ? (opts.retries ?? 4) : Math.min(opts.retries ?? 1, 1);
+  const retryDelayMs = isBatch ? 30_000 : 1_500;
   for (;;) {
     const p = chain.then(run);
     chain = p.catch(() => undefined);
     const res = await p;
     if (res.status === 429 && tries-- > 0) {
-      await new Promise((r) => setTimeout(r, 30_000));
+      await new Promise((r) => setTimeout(r, retryDelayMs));
       continue;
     }
     const body = await res.json().catch(() => ({}));
@@ -73,10 +78,17 @@ export class CgError extends Error {
 
 export type CoinRef = { id: string; symbol: string; name: string; image?: string; mint?: string };
 
+const NATIVE_SOL_MINT = "So11111111111111111111111111111111111111112";
+const finiteNum = (v: unknown): number => {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+};
+
 export async function coinByMint(mint: string): Promise<CoinRef | null> {
+  if (mint === NATIVE_SOL_MINT) return { id: "solana", symbol: "sol", name: "Solana", mint };
   try {
     const c = await cg<{ id: string; symbol: string; name: string; image?: { small?: string } }>(
-      `/coins/solana/contract/${mint}?localization=false&tickers=false&community_data=false&developer_data=false`,
+      `/coins/solana/contract/${encodeURIComponent(mint)}?localization=false&tickers=false&community_data=false&developer_data=false`,
       { retries: 1 },
     );
     return { id: c.id, symbol: c.symbol, name: c.name, image: c.image?.small, mint };
@@ -89,21 +101,21 @@ export async function coinByMint(mint: string): Promise<CoinRef | null> {
 /** Daily closes for up to `days` days (CoinGecko returns daily points for days > 90). */
 export async function dailyPrices(coinId: string, days = 365): Promise<PricePoint[]> {
   const r = await cg<{ prices: PricePoint[] }>(
-    `/coins/${coinId}/market_chart?vs_currency=usd&days=${days}&interval=daily`,
+    `/coins/${encodeURIComponent(coinId)}/market_chart?vs_currency=usd&days=${days}&interval=daily`,
   );
   return dedupeDaily(r.prices);
 }
 
 /** Hourly prices for the last `days` days (2 to 90 gives hourly points). */
 export async function hourlyPrices(coinId: string, days = 2): Promise<PricePoint[]> {
-  const r = await cg<{ prices: PricePoint[] }>(`/coins/${coinId}/market_chart?vs_currency=usd&days=${days}`);
+  const r = await cg<{ prices: PricePoint[] }>(`/coins/${encodeURIComponent(coinId)}/market_chart?vs_currency=usd&days=${days}`);
   return r.prices;
 }
 
 /** Hourly prices between two unix-second timestamps (used to settle at a past expiry). */
 export async function rangePrices(coinId: string, from: number, to: number): Promise<PricePoint[]> {
   const r = await cg<{ prices: PricePoint[] }>(
-    `/coins/${coinId}/market_chart/range?vs_currency=usd&from=${from}&to=${to}`,
+    `/coins/${encodeURIComponent(coinId)}/market_chart/range?vs_currency=usd&from=${from}&to=${to}`,
   );
   return r.prices;
 }
@@ -121,7 +133,7 @@ export type MarketRow = {
 
 export async function marketsByCategory(category: string, page = 1, perPage = 250): Promise<MarketRow[]> {
   return cg<MarketRow[]>(
-    `/coins/markets?vs_currency=usd&category=${category}&order=market_cap_desc&per_page=${perPage}&page=${page}`,
+    `/coins/markets?vs_currency=usd&category=${encodeURIComponent(category)}&order=market_cap_desc&per_page=${perPage}&page=${page}`,
   );
 }
 
@@ -143,20 +155,33 @@ export type CoinDetail = {
   volume24h: number;
   change24h: number | null;
 };
-export async function coinDetail(id: string): Promise<CoinDetail> {
+export async function coinDetail(id: string, opts: { fresh?: boolean } = {}): Promise<CoinDetail> {
   type Raw = {
-    id: string; symbol: string; name: string; image: { small: string };
+    id: string; symbol: string; name: string; image?: { small?: string };
     platforms?: Record<string, string>;
-    market_data: { current_price: { usd: number }; market_cap: { usd: number }; total_volume: { usd: number }; price_change_percentage_24h: number | null };
+    market_data?: {
+      current_price?: { usd?: number };
+      market_cap?: { usd?: number };
+      total_volume?: { usd?: number };
+      price_change_percentage_24h?: number | null;
+    };
   };
   const d = await cg<Raw>(
     `/coins/${encodeURIComponent(id)}?localization=false&tickers=false&community_data=false&developer_data=false&sparkline=false`,
+    opts.fresh ? { ttlKey: `fresh:coin:${id}` } : {},
   );
-  const mint = d.platforms?.solana || (d.id === "solana" ? "So11111111111111111111111111111111111111112" : null);
+  const mint = d.platforms?.solana || (d.id === "solana" ? NATIVE_SOL_MINT : null);
+  const rawChange = d.market_data?.price_change_percentage_24h;
   return {
-    id: d.id, symbol: d.symbol.toUpperCase(), name: d.name, image: d.image?.small, mint,
-    price: d.market_data.current_price.usd, marketCap: d.market_data.market_cap.usd,
-    volume24h: d.market_data.total_volume.usd, change24h: d.market_data.price_change_percentage_24h,
+    id: d.id,
+    symbol: (d.symbol ?? "").toUpperCase(),
+    name: d.name,
+    image: d.image?.small ?? "",
+    mint,
+    price: finiteNum(d.market_data?.current_price?.usd),
+    marketCap: finiteNum(d.market_data?.market_cap?.usd),
+    volume24h: finiteNum(d.market_data?.total_volume?.usd),
+    change24h: typeof rawChange === "number" && Number.isFinite(rawChange) ? rawChange : null,
   };
 }
 
@@ -178,21 +203,21 @@ export async function topPools(mint: string): Promise<PoolInfo[]> {
       attributes: {
         address: string;
         name: string;
-        reserve_in_usd: string;
-        volume_usd: { h24: string };
-        base_token_price_usd: string;
+        reserve_in_usd?: string | null;
+        volume_usd?: { h24?: string | null };
+        base_token_price_usd?: string | null;
         pool_created_at: string | null;
       };
       relationships: { dex: { data: { id: string } } };
     }[];
-  }>(`/onchain/networks/solana/tokens/${mint}/pools?page=1`);
-  return r.data.map((p) => ({
+  }>(`/onchain/networks/solana/tokens/${encodeURIComponent(mint)}/pools?page=1`);
+  return (r.data ?? []).map((p) => ({
     address: p.attributes.address,
     name: p.attributes.name,
     dex: p.relationships?.dex?.data?.id ?? "",
-    reserveUsd: Number(p.attributes.reserve_in_usd),
-    volume24hUsd: Number(p.attributes.volume_usd?.h24 ?? 0),
-    priceUsd: Number(p.attributes.base_token_price_usd),
+    reserveUsd: finiteNum(p.attributes.reserve_in_usd),
+    volume24hUsd: finiteNum(p.attributes.volume_usd?.h24),
+    priceUsd: finiteNum(p.attributes.base_token_price_usd),
     createdAt: p.attributes.pool_created_at,
   }));
 }
@@ -206,9 +231,9 @@ export async function poolOhlcv(
   beforeTs?: number,
   token?: string,
 ): Promise<PricePoint[]> {
-  const q = `limit=${limit}&currency=usd${beforeTs ? `&before_timestamp=${beforeTs}` : ""}${token ? `&token=${token}` : ""}`;
+  const q = `limit=${limit}&currency=usd${beforeTs ? `&before_timestamp=${beforeTs}` : ""}${token ? `&token=${encodeURIComponent(token)}` : ""}`;
   const r = await cg<{ data: { attributes: { ohlcv_list: number[][] } } }>(
-    `/onchain/networks/solana/pools/${pool}/ohlcv/${timeframe}?${q}`,
+    `/onchain/networks/solana/pools/${encodeURIComponent(pool)}/ohlcv/${encodeURIComponent(timeframe)}?${q}`,
   );
   return r.data.attributes.ohlcv_list
     .map((c) => [c[0] * 1000, c[4]] as PricePoint)
@@ -219,14 +244,15 @@ export async function poolOhlcv(
 export type OnchainPrice = { price: number; marketCap: number | null; volume24h: number; reserveUsd: number; lastTrade: number | null };
 
 /** Price, 24h volume, market cap and liquidity for up to 30 Solana mints in one call. */
-export async function onchainPrices(mints: string[]): Promise<Record<string, OnchainPrice>> {
+export async function onchainPrices(mints: string[], opts: { fresh?: boolean } = {}): Promise<Record<string, OnchainPrice>> {
   if (!mints.length) return {};
   type M = Record<string, string | null>;
+  const joined = mints.map((m) => encodeURIComponent(m)).join(",");
   const r = await cg<{
     data: { attributes: { token_prices: M; market_cap_usd?: M; h24_volume_usd?: M; total_reserve_in_usd?: M; last_trade_timestamp?: M } };
   }>(
-    `/onchain/simple/networks/solana/token_price/${mints.join(",")}?include_market_cap=true&mcap_fdv_fallback=true&include_24hr_vol=true&include_total_reserve_in_usd=true`,
-    { ttlKey: `onchain-price:${mints.join(",")}:${Math.floor(Date.now() / 60_000)}` },
+    `/onchain/simple/networks/solana/token_price/${joined}?include_market_cap=true&mcap_fdv_fallback=true&include_24hr_vol=true&include_total_reserve_in_usd=true`,
+    { ttlKey: `${opts.fresh ? "fresh:" : ""}onchain-price:${mints.join(",")}` },
   );
   const a = r.data.attributes;
   // Keys come back as given, but match case-insensitively to be safe.
@@ -244,8 +270,8 @@ export async function onchainPrices(mints: string[]): Promise<Record<string, Onc
     out[k] = {
       price,
       marketCap: mc > 0 ? mc : null,
-      volume24h: Number(pick(a.h24_volume_usd, k)) || 0,
-      reserveUsd: Number(pick(a.total_reserve_in_usd, k)) || 0,
+      volume24h: finiteNum(pick(a.h24_volume_usd, k)),
+      reserveUsd: finiteNum(pick(a.total_reserve_in_usd, k)),
       lastTrade: lt > 0 ? lt * 1000 : null,
     };
   }
@@ -257,6 +283,7 @@ export type OnchainTokenRow = { mint: string; symbol: string; name: string; imag
 /** Name, price, volume and liquidity for up to 30 Solana mints in one call. */
 export async function tokensMulti(mints: string[]): Promise<OnchainTokenRow[]> {
   if (!mints.length) return [];
+  const joined = mints.map((m) => encodeURIComponent(m)).join(",");
   const r = await cg<{
     data: {
       attributes: {
@@ -264,8 +291,8 @@ export async function tokensMulti(mints: string[]): Promise<OnchainTokenRow[]> {
         total_reserve_in_usd?: string | null; volume_usd?: { h24?: string | null }; market_cap_usd?: string | null; fdv_usd?: string | null;
       };
     }[];
-  }>(`/onchain/networks/solana/tokens/multi/${mints.join(",")}`);
-  return r.data
+  }>(`/onchain/networks/solana/tokens/multi/${joined}`);
+  return (r.data ?? [])
     .map((d) => {
       const a = d.attributes;
       const mc = Number(a.market_cap_usd ?? a.fdv_usd);
@@ -274,9 +301,9 @@ export async function tokensMulti(mints: string[]): Promise<OnchainTokenRow[]> {
         symbol: (a.symbol ?? "").toUpperCase(),
         name: a.name,
         image: a.image_url && !/missing/.test(a.image_url) ? a.image_url : undefined,
-        price: Number(a.price_usd),
-        volume24h: Number(a.volume_usd?.h24 ?? 0),
-        reserveUsd: Number(a.total_reserve_in_usd ?? 0),
+        price: finiteNum(a.price_usd),
+        volume24h: finiteNum(a.volume_usd?.h24),
+        reserveUsd: finiteNum(a.total_reserve_in_usd),
         marketCap: mc > 0 ? mc : null,
       };
     })
@@ -310,7 +337,7 @@ export async function tokenInfo(mint: string): Promise<TokenInfo> {
         gt_score?: number;
       };
     };
-  }>(`/onchain/networks/solana/tokens/${mint}/info`);
+  }>(`/onchain/networks/solana/tokens/${encodeURIComponent(mint)}/info`);
   const a = r.data.attributes;
   return {
     symbol: a.symbol,

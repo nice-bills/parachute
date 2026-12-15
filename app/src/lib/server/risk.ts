@@ -71,9 +71,10 @@ export async function riskReport(q: string): Promise<RiskReport> {
   else if (bad === 1 && (level === "Low" || level === "Medium")) level = level === "Low" ? "Medium" : "High";
 
   const period = days === 1 ? "a day" : "a week";
+  const howOften = p20 >= 0.5 ? `about ${Math.round(p20 * 100)}% of the time` : `${oneIn(p20)} times`;
   const summary =
     drops.length > 0
-      ? `In ${period}, ${c.symbol} ends more than 20% lower ${oneIn(p20)} times${p20 >= 0.5 ? " of the time" : ""}, going by how it has moved before.`
+      ? `In ${period}, ${c.symbol} ends more than 20% lower ${howOften}, going by how it has moved before.`
       : `There isn't enough price history to say how often ${c.symbol} falls.`;
 
   // What a floor would cost: $100 of cover, a 20% floor, for the same period.

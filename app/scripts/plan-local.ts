@@ -2,7 +2,7 @@
 // early or off-terms renewal, then stop it and get the rest of the budget back.
 // Run: solana-test-validator --bpf-program <program id> parachute.so --reset, then
 //      RPC=http://127.0.0.1:8899 npx tsx scripts/plan-local.ts
-import { Connection, Keypair, LAMPORTS_PER_SOL, PublicKey } from "@solana/web3.js";
+import { Connection, Keypair, LAMPORTS_PER_SOL } from "@solana/web3.js";
 import { createMint, getOrCreateAssociatedTokenAccount, mintTo, getAccount } from "@solana/spl-token";
 import nacl from "tweetnacl";
 import { sendIxs } from "../src/lib/send";

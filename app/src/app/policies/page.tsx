@@ -1,11 +1,11 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { PublicKey, TransactionInstruction } from "@solana/web3.js";
 import { fmtPrice, fmtUsd, short, explorer, pct, sellBackIxs, sendWith, blinkLink, xPostLink, tokenizeIxs, sendCoverIxs, listIxs, buyListedIxs, cancelListIxs, stopPlanIxs, type SignedSale } from "@/lib/client";
 import { labelNextPhoneTx } from "@/lib/deeplinkWallet";
 import { PageHead, Pill, Segmented } from "@/components/ui";
-import { useTxFinished } from "@/components/WalletConnect";
+import { useConnectSheet, useTxFinished } from "@/components/WalletConnect";
 
 type P = {
   address: string; owner: string; mint: string; cover: number; premium: number; maxPayout: number; s0: number;
@@ -48,6 +48,7 @@ function left(expiry: number, now: number) {
 export default function Policies() {
   const { publicKey, sendTransaction } = useWallet();
   const { connection } = useConnection();
+  const { open: openConnect } = useConnectSheet();
   const [offer, setOffer] = useState<Offer | null>(null);
   const [usdcMint, setUsdcMint] = useState<string | null>(null);
   const [all, setAll] = useState<P[]>([]);
@@ -60,6 +61,7 @@ export default function Policies() {
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [names, setNames] = useState<Record<string, string>>({});
+  const requestedMints = useRef<Set<string>>(new Set());
   const [now, setNow] = useState(0);
   const [full, setFull] = useState(false);
   const [sharing, setSharing] = useState<P | null>(null);
@@ -73,8 +75,8 @@ export default function Policies() {
     loadPlans();
   }, [loadPlans]);
 
-  const load = useCallback(async (): Promise<boolean> => {
-    const v = await fetch("/api/vault", { cache: "no-store" })
+  const load = useCallback(async (fresh = false): Promise<boolean> => {
+    const v = await fetch(fresh ? "/api/vault?fresh=1" : "/api/vault", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null);
     if (!v?.policies) return false;
@@ -101,13 +103,17 @@ export default function Policies() {
     };
   }, [load]);
   useEffect(() => {
-    const missing = [...new Set(all.map((p) => p.mint))].filter((m) => !names[m]);
+    const missing = [...new Set([...all.map((p) => p.mint), ...plans.map((pl) => pl.mint)])].filter((m) => !requestedMints.current.has(m));
     if (!missing.length) return;
-    fetch(`/api/names?mints=${missing.join(",")}`)
-      .then((r) => r.json())
-      .then((n) => setNames((x) => ({ ...x, ...n })))
-      .catch(() => undefined);
-  }, [all, names]);
+    for (const m of missing) requestedMints.current.add(m);
+    for (let i = 0; i < missing.length; i += 20) {
+      const chunk = missing.slice(i, i + 20);
+      fetch(`/api/names?mints=${chunk.join(",")}`)
+        .then((r) => r.json())
+        .then((n) => setNames((x) => ({ ...x, ...n })))
+        .catch(() => undefined);
+    }
+  }, [all, plans]);
 
   useTxFinished(
     useCallback(
@@ -115,7 +121,7 @@ export default function Policies() {
         setBusy(null);
         setOffer(null);
         setMsg(d.ok ? `${d.label ?? "It"} went through.` : d.error ?? "It didn't go through.");
-        load();
+        load(true);
         loadPlans();
       },
       [load, loadPlans],
@@ -129,7 +135,7 @@ export default function Policies() {
     setBusy(null);
     if (r.error) return setMsg(r.error);
     setMsg(`Settled at ${fmtPrice(r.settlePrice)}, the average of ${r.points} CoinGecko prices before expiry (floor ${fmtPrice(r.floor)}).`);
-    load();
+    load(true);
   }
 
   async function stopPlan(pl: PlanRow) {
@@ -177,7 +183,7 @@ export default function Policies() {
       await sendWith(connection, publicKey, (tx, c) => sendTransaction(tx, c), sellBackIxs(o.sale, new PublicKey(usdcMint)));
       setOffer(null);
       setMsg(`Sold back for ${fmtUsd(o.offer)}. It's in your wallet as test USDC.`);
-      load();
+      load(true);
     } catch (e) {
       setMsg((e as Error).message);
     } finally {
@@ -196,7 +202,7 @@ export default function Policies() {
       setPanel(null);
       setField("");
       setMsg(done);
-      load();
+      load(true);
     } catch (e) {
       setMsg((e as Error).message);
     } finally {
@@ -255,7 +261,7 @@ export default function Policies() {
         </button>
       </div>
     ) : p.status === "Open" && p.listing && p.owner !== me ? (
-      <button onClick={() => buyListed(p)} disabled={!publicKey || busy === p.address} className="btn-accent min-h-11 w-full">
+      <button onClick={() => (publicKey ? buyListed(p) : openConnect())} disabled={busy === p.address} className="btn-accent min-h-11 w-full">
         {!publicKey ? "Connect a wallet to buy" : busy === p.address ? "Buying…" : `Buy for ${fmtUsd(p.listing.price)}`}
       </button>
     ) : p.status === "Open" && publicKey && p.owner === me ? (
@@ -514,6 +520,14 @@ function ShareSheet({ p, name, onClose }: { p: P; name: string; onClose: () => v
   const src = `/api/share/${p.address}`;
   const [note, setNote] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
   const text =
     p.status === "Paid out" ? `${name} fell and Parachute paid me ${fmtUsd(p.payout)}.` : p.status === "Sold back" ? `Sold my ${name} cover back for ${fmtUsd(p.payout)}.` : `My ${name} cover ended. No payout needed.`;
 

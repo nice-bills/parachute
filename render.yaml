@@ -27,6 +27,3 @@ services:
         sync: false
       - key: ORACLE_SECRET_KEY
         sync: false
-      # Private testing lock: every page needs this password until it's removed.
-      - key: SITE_PASSWORD
-        sync: false

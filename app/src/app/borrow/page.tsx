@@ -7,7 +7,7 @@ import { PublicKey } from "@solana/web3.js";
 import { useConnectSheet, useTxFinished } from "@/components/WalletConnect";
 import { labelNextPhoneTx, type TxDone } from "@/lib/deeplinkWallet";
 import { PageHead, Pill, Segmented, SlideToConfirm, TokenDot } from "@/components/ui";
-import { borrowIxs, repayIxs, sendWith, walletFunds, tokenBalance, fmtPrice, fmtUsd, explorer, SignedLoan } from "@/lib/client";
+import { borrowIxs, repayIxs, sendWith, walletFunds, tokenBalance, fmtUsd, explorer, SignedLoan } from "@/lib/client";
 import { LOAN, LoanOutput } from "@/lib/pricing";
 import { TEST_TOKENS } from "@/lib/testTokens";
 
@@ -31,6 +31,12 @@ type Ok = Extract<LoanOutput, { ok: true }>;
 const clock = () => Date.now();
 const day = (sec: number) => new Date(sec * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 const tokens = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: n >= 1000 ? 0 : 2 });
+function fmtPlainPrice(n: number) {
+  if (n >= 1) return fmtUsd(n);
+  if (!(n > 0)) return "$0";
+  const d = Math.min(12, Math.max(2, -Math.floor(Math.log10(n)) + 3));
+  return "$" + n.toFixed(d).replace(/(\.\d*?[1-9])0+$/, "$1").replace(/\.0+$/, "");
+}
 
 /** Ninety days of prices, with the line below which walking away beats paying back. */
 function WalkAwayChart({ history, strike, price }: { history: [number, number][]; strike: number; price: number }) {
@@ -82,6 +88,7 @@ export default function Borrow() {
   const [acting, setActing] = useState<string | null>(null);
   const [rowErr, setRowErr] = useState<Record<string, string>>({});
   const [nowSec, setNowSec] = useState(0);
+  const seededSym = useRef<string | null>(null);
 
   const amount = Number(amountStr.replace(/,/g, "")) || 0;
 
@@ -95,8 +102,11 @@ export default function Borrow() {
         if (!live) return;
         if (d.error) throw new Error(d.error);
         setData(d);
-        // Start at about $1,000 of the token, so there is something to look at.
-        if (!amount && d.price) setAmountStr(String(Math.round(1000 / d.price)));
+        // Start at about $1,000 of the token on initial load or token switch, never overwriting a user edit.
+        if (seededSym.current !== sym && d.price) {
+          seededSym.current = sym;
+          setAmountStr(String(Math.round(1000 / d.price)));
+        }
       } catch (e) {
         if (live) setErr((e as Error).message);
       } finally {
@@ -134,7 +144,7 @@ export default function Borrow() {
   }, [loadWallet]);
 
   const sel = useMemo(() => data?.grid.find((q) => q.ltvPct === ltv && q.days === days), [data, ltv, days]);
-  const ok = sel?.ok ? (sel as Ok) : null;
+  const ok = amount > 0 && sel?.ok ? (sel as Ok) : null;
   const strike = ok && amount ? ok.principal / amount : 0;
   const due = (data ? Math.floor(Date.parse(data.at) / 1000) : 0) + days * 86_400;
 
@@ -164,7 +174,10 @@ export default function Borrow() {
       if (r.error) throw new Error(r.error);
       await new Promise((ok) => setTimeout(ok, 1500));
       await loadWallet();
-      if (token && r.amount) setAmountStr(String(r.amount));
+      if (token && r.amount) {
+        seededSym.current = sym;
+        setAmountStr(String(r.amount));
+      }
     } catch (e) {
       setErr((e as Error).message);
     } finally {
@@ -304,7 +317,7 @@ export default function Borrow() {
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-medium text-ink-2">Put up</p>
                   <p className="truncate text-[15px] font-semibold text-ink num">
-                    1 {sym} = {fmtPrice(data.price)}
+                    1 {sym} = {fmtPlainPrice(data.price)}
                     {data.change24h !== null && (
                       <span className={`ml-2 text-sm ${data.change24h >= 0 ? "text-good" : "text-bad"}`}>
                         {data.change24h >= 0 ? "+" : ""}
@@ -321,6 +334,7 @@ export default function Borrow() {
                   enterKeyHint="done"
                   value={amountStr}
                   onChange={(e) => {
+                    seededSym.current = sym;
                     setAmountStr(e.target.value.replace(/[^\d.]/g, ""));
                     setDone(null);
                   }}
@@ -333,7 +347,7 @@ export default function Borrow() {
                 <span className="mr-auto text-sm text-ink-2 num">Worth {fmtUsd(data.collateralUsd, 0)}</span>
                 {held !== null && held > 0 &&
                   [25, 50, 100].map((p) => (
-                    <button key={p} onClick={() => { setAmountStr(String(Math.floor((held * p) / 100))); setDone(null); }} className="chip min-h-9 px-3">
+                    <button key={p} onClick={() => { seededSym.current = sym; setAmountStr(String(Math.floor((held * p) / 100))); setDone(null); }} className="chip min-h-9 px-3">
                       {p === 100 ? "All" : `${p}%`}
                     </button>
                   ))}
@@ -362,7 +376,7 @@ export default function Borrow() {
                 <div className="space-y-1.5">
                   <WalkAwayChart history={data.history} strike={strike} price={data.price} />
                   <p className="text-[13px] leading-snug text-ink-2">
-                    Last 90 days of {sym}. Below the green line ({fmtPrice(strike)}), your tokens are worth less than the loan, so you can keep the USDC instead.
+                    Last 90 days of {sym}. Below the green line ({fmtPlainPrice(strike)}), your tokens are worth less than the loan, so you can keep the USDC instead.
                   </p>
                 </div>
               )}
@@ -386,14 +400,16 @@ export default function Borrow() {
                     The fee is <span className="font-semibold text-ink num">{fmtUsd(ok.fee)}</span>, taken from the loan up front. There&apos;s no interest on top.
                   </li>
                   <li>
-                    If {sym} falls below <span className="font-semibold text-ink num">{fmtPrice(strike)}</span>, don&apos;t pay back: keep the USDC and the vault keeps the tokens.
+                    If {sym} falls below <span className="font-semibold text-ink num">{fmtPlainPrice(strike)}</span>, don&apos;t pay back: keep the USDC and the vault keeps the tokens.
                   </li>
                 </ul>
                 <p className="text-[13px] text-ink-3 num">
-                  {sym} ended that low in {Math.round(ok.pAny * 100)}% of past {days}-day stretches. Priced from CoinGecko.
+                  Estimated {Math.round(ok.pAny * 100)}% chance {sym} ends that low in {days} days, modeled from CoinGecko history.
                 </p>
                 <div className="hidden lg:block">{action}</div>
               </>
+            ) : amount <= 0 ? (
+              <p className="text-[15px] text-ink-2">Type how many {sym} to put up.</p>
             ) : sel && !sel.ok ? (
               <p className="text-[15px] leading-snug text-ink-2">{sel.reason}</p>
             ) : (
@@ -443,7 +459,7 @@ export default function Borrow() {
                     {l.status === "Open"
                       ? over
                         ? `It was due ${day(l.expiry)}. The vault keeps the ${l.symbol}.`
-                        : `Due ${day(l.expiry)}, or by ${day(l.graceEnd)} at the latest. Walk away if ${l.symbol} is under ${fmtPrice(l.strike)}.`
+                        : `Due ${day(l.expiry)}, or by ${day(l.graceEnd)} at the latest. Walk away if ${l.symbol} is under ${fmtPlainPrice(l.strike)}.`
                       : `Borrowed ${day(l.start)}. Fee ${fmtUsd(l.fee)}.`}
                   </p>
                   {l.status === "Open" && !over && (
@@ -485,7 +501,7 @@ export default function Borrow() {
                 Get <span className="font-bold text-accent">{fmtUsd(ok.get, 0)}</span> now · pay back {fmtUsd(ok.principal, 0)} by {day(due)}
               </p>
             ) : (
-              <p className="px-3 pt-1 text-[13px] leading-snug text-ink-2">{sel && !sel.ok ? sel.reason : `Type how many ${sym} to put up.`}</p>
+              <p className="px-3 pt-1 text-[13px] leading-snug text-ink-2">{amount > 0 && sel && !sel.ok ? sel.reason : `Type how many ${sym} to put up.`}</p>
             )}
             {(ok || !publicKey) && action}
             {busy && <p className="truncate px-3 pb-1 text-xs text-ink-2">{busy}</p>}

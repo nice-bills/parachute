@@ -19,29 +19,63 @@ export function readTokenAccount(d: Uint8Array) {
   };
 }
 
+const HOLDER_CACHE_MAX = 500;
+const HOLDER_CACHE_TTL_MS = 20_000;
 const holderCache = new Map<string, { at: number; v: { holder: PublicKey; account: PublicKey } }>();
 
+function cacheHolder(key: string, v: { holder: PublicKey; account: PublicKey }) {
+  const now = Date.now();
+  holderCache.delete(key);
+  if (holderCache.size >= HOLDER_CACHE_MAX) {
+    for (const [k, e] of holderCache) if (now - e.at >= HOLDER_CACHE_TTL_MS) holderCache.delete(k);
+    while (holderCache.size >= HOLDER_CACHE_MAX) {
+      const oldest = holderCache.keys().next().value;
+      if (oldest === undefined) break;
+      holderCache.delete(oldest);
+    }
+  }
+  holderCache.set(key, { at: now, v });
+}
+
 /**
- * The wallet holding a cover token. Public devnet RPC won't search token accounts by mint,
- * so this reads the token's latest transactions: the last one that moved or listed it shows
- * which account holds it, and that account is then checked directly.
+ * The wallet holding a cover token. Tries getTokenLargestAccounts first (single RPC call,
+ * works across any Token-2022 transfer), verifying the returned token account directly, and
+ * falls back to scanning recent signatures for the mint.
  */
 async function findHolder(mint: PublicKey, fresh = false) {
-  const hit = holderCache.get(mint.toBase58());
-  if (!fresh && hit && Date.now() - hit.at < 20_000) return hit.v;
+  const mintKey = mint.toBase58();
+  const hit = holderCache.get(mintKey);
+  if (!fresh && hit && Date.now() - hit.at < HOLDER_CACHE_TTL_MS) return hit.v;
+
+  try {
+    const largest = await connection.getTokenLargestAccounts(mint, "confirmed");
+    for (const entry of largest.value) {
+      if (entry.amount !== "1") continue;
+      const info = await connection.getAccountInfo(entry.address, "confirmed");
+      if (!info || info.data.length < 165) continue;
+      const t = readTokenAccount(info.data);
+      if (t.amount !== 1n || !t.mint.equals(mint)) continue;
+      const v = { holder: t.owner, account: entry.address };
+      cacheHolder(mintKey, v);
+      return v;
+    }
+  } catch {
+    // Fall back to transaction history scan below.
+  }
+
   const sigs = await connection.getSignaturesForAddress(mint, { limit: 15 }, "confirmed");
   for (const s of sigs) {
     if (s.err) continue;
     const tx = await connection.getParsedTransaction(s.signature, { maxSupportedTransactionVersion: 0, commitment: "confirmed" });
-    const bal = tx?.meta?.postTokenBalances?.find((b) => b.mint === mint.toBase58() && b.uiTokenAmount.amount === "1");
+    const bal = tx?.meta?.postTokenBalances?.find((b) => b.mint === mintKey && b.uiTokenAmount.amount === "1");
     if (!tx || !bal) continue;
     const account = tx.transaction.message.accountKeys[bal.accountIndex].pubkey;
     const info = await connection.getAccountInfo(account, "confirmed");
-    if (!info) continue;
+    if (!info || info.data.length < 165) continue;
     const t = readTokenAccount(info.data);
     if (t.amount !== 1n || !t.mint.equals(mint)) continue;
     const v = { holder: t.owner, account };
-    holderCache.set(mint.toBase58(), { at: Date.now(), v });
+    cacheHolder(mintKey, v);
     return v;
   }
   throw new Error("Couldn't find who holds this cover token.");

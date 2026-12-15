@@ -35,15 +35,15 @@ export const looksLikeMint = (q: string) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test
 export type Coin = CoinDetail & { source: "coingecko" | "onchain" };
 
 /** Find a token from a mint address, a coin id, a symbol or a name. */
-export async function resolveCoin(q: string): Promise<{ coin: Coin; onchain?: OnchainToken }> {
+export async function resolveCoin(q: string, opts: { fresh?: boolean } = {}): Promise<{ coin: Coin; onchain?: OnchainToken }> {
   const s = q.trim();
   if (!s) throw new Error("Type a token name, symbol or mint address.");
   if (looksLikeMint(s)) {
     const ref = await coinByMint(s);
-    if (ref) return { coin: { ...(await coinDetail(ref.id)), source: "coingecko" } };
+    if (ref) return { coin: { ...(await coinDetail(ref.id, opts)), source: "coingecko" } };
     // Not on a CoinGecko coin page yet: read it from its pools.
     if (!onchainAvailable()) throw new Error("CoinGecko doesn't list that mint yet.");
-    const t = await onchainToken(s);
+    const t = await onchainToken(s, opts);
     return {
       coin: {
         id: s, symbol: t.symbol, name: t.name, image: t.image ?? "", mint: s, price: t.price,
@@ -53,11 +53,11 @@ export async function resolveCoin(q: string): Promise<{ coin: Coin; onchain?: On
     };
   }
   try {
-    return { coin: { ...(await coinDetail(s.toLowerCase())), source: "coingecko" } };
+    return { coin: { ...(await coinDetail(s.toLowerCase(), opts)), source: "coingecko" } };
   } catch {
     const hits = await search(s);
     if (!hits.length) throw new Error(`No CoinGecko coin matches "${s}". Paste its mint address to price it from its pools.`);
-    return { coin: { ...(await coinDetail(hits[0].id)), source: "coingecko" } };
+    return { coin: { ...(await coinDetail(hits[0].id, opts)), source: "coingecko" } };
   }
 }
 
@@ -86,8 +86,8 @@ export type TokenQuotes = {
 
 const listed = (id: string) => UNIVERSE.some((u) => u.id === id);
 
-export async function quotesFor(q: string, opts: { facts?: boolean } = {}): Promise<TokenQuotes> {
-  const { coin, onchain: tok } = await resolveCoin(q);
+export async function quotesFor(q: string, opts: { facts?: boolean; freshSpot?: boolean } = {}): Promise<TokenQuotes> {
+  const { coin, onchain: tok } = await resolveCoin(q, { fresh: opts.freshSpot });
 
   // Pools and holders: always for a token known only onchain; for a CoinGecko coin, when the plan allows.
   let facts: OnchainFacts | null = tok?.facts ?? null;

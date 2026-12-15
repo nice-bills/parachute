@@ -22,13 +22,16 @@ export async function GET() {
     ]);
     const ps = pols.map((a) => decodePolicy(a.account.data));
     const wallets = new Set([...ps.map((p) => p.owner.toBase58()), ...loans.map((a) => new PublicKey(a.account.data).toBase58())]);
-    // Paid to people holding cover: payouts when a token fell, and cover sold back early.
-    const paid = ps.filter((p) => p.status === 2 || p.status === 3);
+    // Paid to people holding cover: settled payouts (status 2), with early sellbacks (status 3) reported separately.
+    const paid = ps.filter((p) => p.status === 2);
+    const sold = ps.filter((p) => p.status === 3);
     const body = {
       covers: Number(cfg.policiesSold),
       wallets: wallets.size,
       paidOut: paid.reduce((t, p) => t + Number(p.payout) / 1e6, 0),
       payouts: paid.length,
+      soldBack: sold.reduce((t, p) => t + Number(p.payout) / 1e6, 0),
+      soldBackCount: sold.length,
       premiums: Number(cfg.premiumsEarned) / 1e6,
       loans: book?.opened ?? 0,
       lent: book?.lent ?? 0,

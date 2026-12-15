@@ -40,6 +40,19 @@ type Data = {
 const PICKS: [string, string][] = [["bonk", "BONK"], ["dogwifcoin", "WIF"], ["solana", "SOL"], ["nvidia-xstock", "NVDAx"], ["tether-gold-tokens", "Gold"]];
 const lengthWord = (t: number) => (t === 1 ? "1 day" : `${t} days`);
 
+/** Turn hourly closes into one close per 24 hours, counting back from the latest. */
+function dailyFromHourly(h: [number, number][]): [number, number][] {
+  if (!h.length) return [];
+  const out: [number, number][] = [];
+  const last = h[h.length - 1][0];
+  for (let t = last; t >= h[0][0]; t -= 86_400_000) {
+    let best: [number, number] | null = null;
+    for (const p of h) if (p[0] <= t && (!best || p[0] > best[0])) best = p;
+    if (best && (!out.length || out[out.length - 1][0] !== best[0])) out.push(best);
+  }
+  return out.reverse();
+}
+
 
 /** A word in the summary you can tap to jump to its control. */
 function Word({ children, onClick }: { children: React.ReactNode; onClick: () => void }) {
@@ -192,10 +205,15 @@ export default function Home() {
   const sym = data?.coin.symbol.toUpperCase() ?? "";
   const floorPx = data && sel ? data.coin.price * (1 - sel.floorDrop) : 0;
   const ends = new Date((data ? Date.parse(data.at) : 0) + tenor * 86_400_000).toLocaleDateString("en", { month: "short", day: "numeric" });
-  const past = useMemo(
-    () => (data && sel ? replay(data.history, tenor, { floorDrop: sel.floorDrop, limitDrop: sel.limitDrop }) : null),
-    [data, sel, tenor],
+  const dailyHistory = useMemo(
+    () => (data ? (data.young ? dailyFromHourly(data.history) : data.history) : []),
+    [data],
   );
+  const past = useMemo(
+    () => (data && sel ? replay(dailyHistory, tenor, { floorDrop: sel.floorDrop, limitDrop: sel.limitDrop }) : null),
+    [data, dailyHistory, sel, tenor],
+  );
+  const overCap = !!sel && sel.maxCoverUsd !== null && cover > sel.maxCoverUsd;
   const price = sel ? discounted(sel.rate, cover, streak) : 0;
   // Auto-renew: how many covers in a row to pay for now. Each one is priced fresh when it
   // starts, and never above maxPremium; the budget is that cap times the count.
@@ -257,7 +275,7 @@ export default function Home() {
   }, [publicKey, loadStreak, loadFunds]);
 
   async function buy() {
-    if (!publicKey || !data || !sel || !usdcMint) return;
+    if (!publicKey || !data || !sel || !usdcMint || overCap) return;
     setBusy("Getting a signed quote from fresh CoinGecko prices…");
     setErr(null);
     try {
@@ -350,7 +368,13 @@ export default function Home() {
                         </div>
                       </div>
                     ) : (
-                      <SlideToConfirm label={renew ? "Slide to start" : "Slide to buy cover"} right={fmtUsd(payNow)} onConfirm={buy} disabled={!usdcMint} busy={busy} />
+                      <SlideToConfirm
+                        label={overCap ? `Max cover is ${fmtUsd(sel.maxCoverUsd!, 0)}` : renew ? "Slide to start" : "Slide to buy cover"}
+                        right={overCap ? undefined : fmtUsd(payNow)}
+                        onConfirm={buy}
+                        disabled={!usdcMint || overCap}
+                        busy={busy}
+                      />
                     ));
 
   return (
@@ -367,11 +391,13 @@ export default function Home() {
             aria-label="Change token"
             className="flex min-h-14 items-center gap-3 rounded-full bg-sunk py-1.5 pl-1.5 pr-4 transition-transform duration-150 active:scale-[0.98]"
           >
-            {data ? (
+            {data?.coin.image ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img src={data.coin.image} alt="" width={44} height={44} className="h-11 w-11 rounded-full bg-paper" />
             ) : (
-              <span className="h-11 w-11 rounded-full bg-paper" />
+              <span aria-hidden className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-paper font-display text-sm font-extrabold text-ink-2">
+                {sym ? sym.slice(0, 2) : ""}
+              </span>
             )}
             <span className="text-left">
               <span className="block text-[17px] font-bold leading-tight text-ink">{loading ? "Loading…" : sym || "Pick a token"}</span>
@@ -502,7 +528,7 @@ export default function Home() {
                   edit();
                   setFloorPct(f);
                 }}
-                windows={past?.windows ?? []}
+                windows={past && past.total >= 2 ? past.windows : []}
                 symbol={sym}
               />
               {/* The same floor as a plain slider, the width of the card. */}
@@ -540,7 +566,7 @@ export default function Home() {
                   </button>
                 ))}
               </div>
-              {past && past.total > 0 && (
+              {past && past.total >= 2 && (
                 <p className="text-[13px] leading-relaxed text-ink-2">
                   <span className="mr-1.5 inline-block h-2.5 w-2.5 rounded-sm bg-bad/25 align-middle" aria-hidden="true" />
                   It would have paid in <span className="font-semibold text-ink num">{past.paid}</span> of the last {past.total} {past.unit}s
@@ -756,7 +782,7 @@ export default function Home() {
           </Dock>
 
           <LiveCounter />
-          <StopLoss history={data.history} tenor={tenor} floorPct={floorPct} symbol={sym} lengthWord={lengthWord(tenor)} />
+          {past && past.total >= 2 && <StopLoss history={dailyHistory} tenor={tenor} floorPct={floorPct} symbol={sym} lengthWord={lengthWord(tenor)} />}
           {data.onchain && <OnchainCheck d={data} />}
           {weekdayOnly && (
             <p className="px-1 text-xs text-ink-3">

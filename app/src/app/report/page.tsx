@@ -31,10 +31,14 @@ export default function ReportPage() {
       }`
     : "";
 
-  async function copy() {
-    await navigator.clipboard.writeText(window.location.href);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  function copy() {
+    navigator.clipboard
+      ?.writeText(window.location.href)
+      .then(() => {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+      })
+      .catch(() => {});
   }
 
   if (err) return <p className="text-sm text-bad">{err}</p>;
@@ -48,7 +52,12 @@ export default function ReportPage() {
           <button onClick={copy} className="btn-quiet min-h-12 px-5 text-sm">
             {copied ? "Link copied" : "Copy link"}
           </button>
-          <a href={`https://x.com/intent/post?text=${encodeURIComponent(shareText)}`} target="_blank" rel="noreferrer" className="btn-quiet min-h-12 px-5 text-sm">
+          <a
+            href={`https://x.com/intent/post?text=${encodeURIComponent(shareText)}&url=${encodeURIComponent(typeof window !== "undefined" ? window.location.href : "")}`}
+            target="_blank"
+            rel="noreferrer"
+            className="btn-quiet min-h-12 px-5 text-sm"
+          >
             Share on X
           </a>
         </div>
@@ -77,7 +86,7 @@ export default function ReportPage() {
             className="grid min-h-12 grid-cols-[1fr_auto_auto] items-center gap-x-6 rounded-xl px-1 text-sm hover:bg-sunk sm:grid-cols-[1fr_auto_auto_auto]"
           >
             <span className="font-semibold text-ink">{r.symbol}</span>
-            <span className={`text-right num ${r.R < 0 ? "text-accent-ink" : "text-ink-2"}`}>{fall(r.R)}</span>
+            <span className={`text-right num ${r.R < 0 ? "text-bad" : "text-ink-2"}`}>{fall(r.R)}</span>
             <span className="hidden text-right text-ink-2 num sm:block">{r.cost[floor] === null ? "none" : fmtUsd(r.cost[floor]! * 1000)}</span>
             <span className={`text-right num ${r.pay[floor] > 0 ? "font-medium text-good" : "text-ink-3"}`}>
               {r.pay[floor] > 0 ? fmtUsd(r.pay[floor] * 1000, 0) : "nothing"}
@@ -103,7 +112,7 @@ function Hit({ r, floor }: { r: ReportRow; floor: number }) {
     >
       <div className="flex items-baseline justify-between">
         <span className="font-semibold text-ink">{r.symbol}</span>
-        <span className="text-sm text-accent-ink num">{fall(r.R)}</span>
+        <span className={`text-sm num ${r.R < 0 ? "text-bad" : "text-ink-2"}`}>{fall(r.R)}</span>
       </div>
       <div className="my-4 h-px bg-paper" />
       <p className="text-xs text-ink-3">Paid out</p>

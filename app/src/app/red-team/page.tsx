@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { explorer } from "@/lib/client";
+import { FLOOR_MIN } from "@/lib/pricing";
 import More from "@/components/More";
 import { PageHead, Segmented } from "@/components/ui";
 
@@ -30,8 +31,8 @@ export default function RedTeam() {
 
   // Live run needs the price signer's key on the server. Without it, show the last
   // recorded run (public/redteam-last.json), clearly marked as recorded.
-  async function load(): Promise<R> {
-    const live = (await fetch("/api/redteam")
+  async function load(fresh = false): Promise<R> {
+    const live = (await fetch(fresh ? "/api/redteam?fresh=1" : "/api/redteam", { cache: "no-store" })
       .then((x) => x.json())
       .catch((e) => ({ error: String(e) }))) as R;
     if (!live.error) return live;
@@ -44,7 +45,7 @@ export default function RedTeam() {
     setBusy(true);
     setR(null);
     try {
-      setR(await load());
+      setR(await load(true));
     } finally {
       setBusy(false);
     }
@@ -58,7 +59,7 @@ export default function RedTeam() {
   const win = tenor === 1 ? 6 : 24;
   const h = Math.min(hours, win);
   const move = (dump * h) / win;
-  const needed = 10; // smallest floor is 10% below the start price
+  const needed = FLOOR_MIN; // smallest floor is 5% below the start price
 
   const refused = r && !r.error ? r.results.filter((x) => x.refused === true).length : 0;
   const tried = r && !r.error ? r.results.filter((x) => x.refused !== null).length : 0;
@@ -123,6 +124,7 @@ export default function RedTeam() {
               <div key={a.name} className="card !p-0 overflow-hidden">
                 <button
                   className="w-full text-left flex items-center gap-3 px-4 py-3"
+                  aria-expanded={open === i}
                   onClick={() => setOpen(open === i ? null : i)}
                 >
                   <span
@@ -189,7 +191,10 @@ export default function RedTeam() {
                 label="Policy length"
                 options={[1, 7] as const}
                 value={tenor}
-                onChange={setTenor}
+                onChange={(t) => {
+                  setTenor(t);
+                  setHours((cur) => Math.min(cur, t === 1 ? 6 : 24));
+                }}
                 render={(t) => (t === 1 ? "1 day · 6h average" : "7 days · 24h average")}
               />
             </div>
@@ -208,13 +213,13 @@ export default function RedTeam() {
             </label>
             <label className="space-y-1">
               <span className="text-ink-2 text-xs">
-                How long you hold it there: {hours} h
+                How long you hold it there: {h} h
               </span>
               <input
                 type="range"
                 min={1}
-                max={24}
-                value={hours}
+                max={win}
+                value={h}
                 onChange={(e) => setHours(Number(e.target.value))}
                 className="w-full accent-accent"
               />

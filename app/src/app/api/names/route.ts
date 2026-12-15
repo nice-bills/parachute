@@ -5,11 +5,17 @@ import { onchainAvailable } from "@/lib/server/anyToken";
 
 installCache();
 
+const MINT_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+
 // Token symbols for a list of mints: CoinGecko's contract lookup first, then its onchain token
 // data for mints CoinGecko hasn't listed (cover bought on a token by its address).
 export async function GET(req: Request) {
   await dynamicRequest();
-  const mints = (new URL(req.url).searchParams.get("mints") ?? "").split(",").filter(Boolean).slice(0, 20);
+  const mints = (new URL(req.url).searchParams.get("mints") ?? "")
+    .split(",")
+    .map((m) => m.trim())
+    .filter((m) => MINT_RE.test(m))
+    .slice(0, 20);
   const out: Record<string, string> = {};
   const missing: string[] = [];
   for (const m of mints) {

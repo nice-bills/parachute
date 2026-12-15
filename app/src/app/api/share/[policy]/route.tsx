@@ -2,7 +2,7 @@ import { ImageResponse } from "next/og";
 import { PublicKey } from "@solana/web3.js";
 import { connection } from "@/lib/server/chain";
 import { coinByMint } from "@/lib/coingecko";
-import { decodePolicy, STATUS, u128ToPrice } from "@/lib/onchain";
+import { PROGRAM_ID, decodePolicy, STATUS, u128ToPrice } from "@/lib/onchain";
 
 // The picture a buyer shares when a cover ends: how it went, read from the policy on Solana.
 // Every number comes from the chain, so the picture can't claim a payout that didn't happen.
@@ -19,7 +19,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ policy: string
     return new Response("Not a policy address", { status: 400 });
   }
   const acc = await connection.getAccountInfo(key);
-  if (!acc) return new Response("No such policy", { status: 404 });
+  if (!acc || !acc.owner.equals(PROGRAM_ID)) return new Response("No such policy", { status: 404 });
   let p: ReturnType<typeof decodePolicy>;
   try {
     p = decodePolicy(acc.data);

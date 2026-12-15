@@ -33,10 +33,13 @@ async function simulate(ixs: TransactionInstruction[], payer: PublicKey) {
   return { code, logs: logs.slice(-6) };
 }
 
-export async function GET() {
-  await dynamicRequest();
-  try {
-    const cfg = await readConfig();
+const CACHE_TTL_MS = 120_000;
+const FRESH_COOLDOWN_MS = 30_000;
+let cachedRedteam: { at: number; body: unknown } | null = null;
+let inFlight: Promise<unknown> | null = null;
+
+async function runRedteam() {
+  const cfg = await readConfig();
     const usdc = getAssociatedTokenAddressSync(cfg.usdcMint, ADMIN);
     const now = BigInt(Math.floor(Date.now() / 1000));
     const s0 = priceToU128(0.00000186);
@@ -331,7 +334,28 @@ export async function GET() {
       fixUp.refused = true;
       fixUp.expect = "NotExpired, then WrongOracle after expiry";
     }
-    return NextResponse.json({ program: PROGRAM_ID.toBase58(), at: new Date().toISOString(), results });
+    return { program: PROGRAM_ID.toBase58(), at: new Date().toISOString(), results };
+}
+
+export async function GET(req: Request) {
+  await dynamicRequest();
+  try {
+    const fresh = new URL(req.url).searchParams.get("fresh") === "1";
+    const age = cachedRedteam ? Date.now() - cachedRedteam.at : Infinity;
+    if (cachedRedteam && age < CACHE_TTL_MS && (!fresh || age < FRESH_COOLDOWN_MS)) {
+      return NextResponse.json(cachedRedteam.body);
+    }
+    if (!inFlight) {
+      inFlight = runRedteam()
+        .then((body) => {
+          cachedRedteam = { at: Date.now(), body };
+          return body;
+        })
+        .finally(() => {
+          inFlight = null;
+        });
+    }
+    return NextResponse.json(await inFlight);
   } catch (e) {
     return NextResponse.json({ error: (e as Error).message }, { status: 400 });
   }

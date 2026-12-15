@@ -125,43 +125,6 @@ body {
   }
 }
 
-/* The floor slider: a thick track and a big thumb that's easy to catch with a thumb. */
-.floor-range {
-  -webkit-appearance: none;
-  appearance: none;
-  height: 44px;
-  background: transparent;
-  touch-action: none;
-}
-.floor-range::-webkit-slider-runnable-track {
-  height: 6px;
-  border-radius: 999px;
-  background: var(--color-sunk);
-}
-.floor-range::-moz-range-track {
-  height: 6px;
-  border-radius: 999px;
-  background: var(--color-sunk);
-}
-.floor-range::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  width: 28px;
-  height: 28px;
-  margin-top: -11px;
-  border-radius: 999px;
-  background: var(--color-night);
-  border: 3px solid var(--color-cream);
-  box-shadow: 0 2px 8px rgb(0 0 0 / 0.25);
-}
-.floor-range::-moz-range-thumb {
-  width: 24px;
-  height: 24px;
-  border-radius: 999px;
-  background: var(--color-night);
-  border: 3px solid var(--color-cream);
-  box-shadow: 0 2px 8px rgb(0 0 0 / 0.25);
-}
-
 /* The floor slider: a thick track and a big round thumb that's easy to catch with a thumb. */
 .floor-range {
   -webkit-appearance: none;

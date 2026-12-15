@@ -5,7 +5,7 @@ import { oracle, sign } from "@/lib/server/oracle";
 import { installCache } from "@/lib/server/cache";
 import { quotesFor } from "@/lib/server/market";
 import { dailyFromHourly } from "@/lib/server/anyToken";
-import { decodePolicy, saleMessage, priceToU128, u128ToPrice } from "@/lib/onchain";
+import { PROGRAM_ID, decodePolicy, saleMessage, priceToU128, u128ToPrice } from "@/lib/onchain";
 import { sellBackPrice } from "@/lib/pricing";
 import { holderOf } from "@/lib/server/covers";
 
@@ -20,10 +20,10 @@ export async function POST(req: Request) {
     const { policy } = (await req.json()) as { policy: string };
     const key = new PublicKey(policy);
     const acc = await connection.getAccountInfo(key, "confirmed");
-    if (!acc) throw new Error("No such policy.");
+    if (!acc || !acc.owner.equals(PROGRAM_ID)) throw new Error("No such policy.");
     const p = decodePolicy(acc.data);
     if (p.status !== 0) throw new Error("This cover has already ended.");
-    const t = await quotesFor(p.coveredMint.toBase58(), { facts: false });
+    const t = await quotesFor(p.coveredMint.toBase58(), { facts: false, freshSpot: true });
     const history = t.young ? dailyFromHourly(t.history) : t.history;
     const now = Math.floor(Date.now() / 1000);
     const r = sellBackPrice({

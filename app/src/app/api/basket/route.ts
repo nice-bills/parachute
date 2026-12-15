@@ -1,7 +1,7 @@
 import { NextResponse, connection as dynamicRequest } from "next/server";
 import { quotesFor } from "@/lib/server/market";
 import { dailyFromHourly } from "@/lib/server/anyToken";
-import { layerFor, payoutFraction } from "@/lib/pricing";
+import { FLOOR_MAX, FLOOR_MIN, layerFor, payoutFraction } from "@/lib/pricing";
 import { installCache } from "@/lib/server/cache";
 
 installCache();
@@ -16,8 +16,15 @@ export async function POST(req: Request) {
   try {
     const body = (await req.json()) as { items: Item[]; tenor: number; floorPct: number };
     const tenor = Number(body.tenor);
-    const layer = layerFor(Number(body.floorPct));
-    const items = (body.items ?? []).slice(0, 10).filter((i) => Number(i.cover) > 0);
+    const floorPct = Number(body.floorPct);
+    if (!Number.isInteger(tenor) || tenor < 1 || tenor > 90) throw new Error("Pick a valid cover length.");
+    if (!Number.isFinite(floorPct) || floorPct < FLOOR_MIN || floorPct > FLOOR_MAX) {
+      throw new Error(`Pick a floor between ${FLOOR_MIN}% and ${FLOOR_MAX}%.`);
+    }
+    const layer = layerFor(floorPct);
+    const items = (Array.isArray(body.items) ? body.items : [])
+      .slice(0, 10)
+      .filter((i) => typeof i?.q === "string" && i.q.trim().length > 0 && Number.isFinite(Number(i.cover)) && Number(i.cover) > 0);
     if (!items.length) throw new Error("Pick at least one token.");
 
     const day = (ms: number) => Math.floor(ms / 86_400_000);

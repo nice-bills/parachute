@@ -141,24 +141,26 @@ function DuelCard({
     </tr>
   );
   return (
-    <div className="card">
+    <div className="card min-w-0">
       <h3 className="text-sm font-medium text-ink mb-2">{title}</h3>
-      <table className="w-full text-xs text-ink-2">
-        <thead className="text-ink-3">
-          <tr>
-            <th className="text-left font-normal">Seller</th>
-            <th className="text-right font-normal">Sold</th>
-            <th className="text-right font-normal">Premiums</th>
-            <th className="text-right font-normal">Claims</th>
-            <th className="text-right font-normal">Loss ratio</th>
-            <th className="text-right font-normal">Profit</th>
-          </tr>
-        </thead>
-        <tbody>
-          {row(aName, a, aName === "Textbook" ? C.tb : C.fhs)}
-          {row("Parachute", b, C.para)}
-        </tbody>
-      </table>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[26rem] text-xs text-ink-2">
+          <thead className="text-ink-3">
+            <tr>
+              <th className="text-left font-normal">Seller</th>
+              <th className="text-right font-normal">Sold</th>
+              <th className="text-right font-normal">Premiums</th>
+              <th className="text-right font-normal">Claims</th>
+              <th className="text-right font-normal">Loss ratio</th>
+              <th className="text-right font-normal">Profit</th>
+            </tr>
+          </thead>
+          <tbody>
+            {row(aName, a, aName === "Textbook" ? C.tb : C.fhs)}
+            {row("Parachute", b, C.para)}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

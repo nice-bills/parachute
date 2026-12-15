@@ -61,26 +61,47 @@ export async function renewOne(key: PublicKey, p: Plan, left: number) {
   return sendAsOracle([ed25519Ix(oracle().publicKey, s.message, s.signature), renewPlanIx(oracle().publicKey, key, s.quote)]);
 }
 
-let last = 0;
-let running: Promise<{ renewed: string[]; skipped: { plan: string; why: string }[] }> | null = null;
+type RenewResult = { renewed: string[]; skipped: { plan: string; why: string }[] };
+const FAIL_BACKOFF_MS = 30 * 60_000;
+const planFailedAt = new Map<string, number>();
+
+let lastRun = 0;
+let lastResult: RenewResult | null = null;
+let inFlight: Promise<RenewResult> | null = null;
 
 /** Renew every plan whose cover has ended. Runs at most once a minute; callers share the run. */
-export function renewDue() {
-  if (running && Date.now() - last < 60_000) return running;
-  last = Date.now();
-  running = (async () => {
+export function renewDue(): Promise<RenewResult> {
+  if (inFlight) return inFlight;
+  if (lastResult && Date.now() - lastRun < 60_000) return Promise.resolve(lastResult);
+  inFlight = (async () => {
+    const nowMs = Date.now();
+    for (const [k, ts] of planFailedAt) if (nowMs - ts >= FAIL_BACKOFF_MS) planFailedAt.delete(k);
     const renewed: string[] = [];
     const skipped: { plan: string; why: string }[] = [];
-    const now = Date.now() / 1000;
-    const due = (await readPlans()).filter(({ p, left }) => Number(p.currentExpiry) <= now && left >= Number(p.maxPremium) / 4);
+    const now = nowMs / 1000;
+    const due = (await readPlans()).filter(({ key, p, left }) => {
+      if (Number(p.currentExpiry) > now || left < Number(p.maxPremium) / 4) return false;
+      const prevFail = planFailedAt.get(key.toBase58());
+      return !prevFail || nowMs - prevFail >= FAIL_BACKOFF_MS;
+    });
     for (const { key, p, left } of due.slice(0, 5)) {
+      const addr = key.toBase58();
       try {
         renewed.push(await renewOne(key, p, left));
+        planFailedAt.delete(addr);
       } catch (e) {
-        skipped.push({ plan: key.toBase58(), why: (e as Error).message });
+        planFailedAt.set(addr, Date.now());
+        const why = (e as Error).message;
+        console.warn(`plan renew ${addr}:`, why);
+        skipped.push({ plan: addr, why });
       }
     }
-    return { renewed, skipped };
-  })();
-  return running;
+    const res = { renewed, skipped };
+    lastRun = Date.now();
+    lastResult = res;
+    return res;
+  })().finally(() => {
+    inFlight = null;
+  });
+  return inFlight;
 }

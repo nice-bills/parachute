@@ -12,6 +12,7 @@ export async function GET(req: Request) {
   try {
     const u = new URL(req.url);
     const usd = Number(u.searchParams.get("usd") ?? 100);
+    if (!Number.isFinite(usd) || usd <= 0 || usd > 1_000_000) throw new Error("Enter a valid dollar amount.");
     const t = tokenFor(u.searchParams.get("token") ?? "BONK");
     const [swap, q] = await Promise.all([previewSwap(t.symbol, usd), quotesFor(t.coingeckoId, { facts: false })]);
     const floors = q.grid

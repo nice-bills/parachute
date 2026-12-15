@@ -326,7 +326,7 @@ export function PhoneReturnNotice() {
             <p className="text-ink">{r.wallet} sent it. Waiting for Solana to confirm…</p>
           ) : state === "done" ? (
             <p className="text-good">
-              {many && many.ok < many.total ? `${many.ok} of ${many.total} went through. Open Policies to see which.` : `${what} went through.`}
+              {many && many.ok < many.total ? `${many.ok} of ${many.total} went through. Open Covers to see which.` : `${what} went through.`}
             </p>
           ) : (
             <p className="text-bad">Solana hasn&apos;t confirmed it yet.</p>

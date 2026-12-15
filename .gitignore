@@ -10,3 +10,5 @@ program/target/
 deploy.local.json
 .env*.local
 !.env.example
+__pycache__/
+*.pyc

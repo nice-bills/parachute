@@ -13,8 +13,8 @@ export type QuoteRequest = { coin: string; tenor: number; floorPct?: number; lay
 export async function signQuote(body: QuoteRequest) {
   const buyer = new PublicKey(body.buyer);
   const coverUsd = Number(body.coverUsd);
-  if (!(coverUsd >= 1 && coverUsd <= 100_000)) throw new Error("Cover must be between $1 and $100,000.");
-  const t = await quotesFor(body.coin);
+  if (!Number.isFinite(coverUsd) || !(coverUsd >= 1 && coverUsd <= 100_000)) throw new Error("Cover must be between $1 and $100,000.");
+  const t = await quotesFor(body.coin, { freshSpot: true });
   const floorPct = body.floorPct !== undefined ? Number(body.floorPct) : [10, 20, 30][Number(body.layer)];
   const q = t.grid.find((x) => x.tenor === Number(body.tenor) && x.floorPct === floorPct);
   if (!q) throw new Error("Pick a length and a floor that Parachute offers.");
@@ -22,12 +22,14 @@ export async function signQuote(body: QuoteRequest) {
   if (q.maxCoverUsd !== null && coverUsd > q.maxCoverUsd)
     throw new Error(`Cover for ${t.coin.symbol} is capped at $${Math.floor(q.maxCoverUsd).toLocaleString()}, set by its trading volume.`);
   if (!t.coin.mint) throw new Error(`${t.coin.name} has no Solana mint on CoinGecko.`);
+  if (!(t.coin.price > 0)) throw new Error(`No live price for ${t.coin.symbol} right now.`);
 
-  const now = BigInt(Math.floor(Date.now() / 1000));
   const s0 = priceToU128(t.coin.price);
   const cover = BigInt(Math.round(coverUsd * 10 ** USDC_DECIMALS));
-  // No-claim discount, read from the buyer's own policies on chain.
-  const streak = await walletStreak(buyer).catch(() => null);
+  // No-claim discount, read from the buyer's own policies on chain (stamp `now` after settling
+  // any expired covers so settling doesn't eat into the 90-second signing window).
+  const streak = await walletStreak(buyer, { settle: true }).catch(() => null);
+  const now = BigInt(Math.floor(Date.now() / 1000));
   const premiumUsd = discounted(q.rate, coverUsd, streak);
   const premium = BigInt(Math.max(1, Math.round(premiumUsd * 10 ** USDC_DECIMALS)));
   const id = new BigUint64Array(1);

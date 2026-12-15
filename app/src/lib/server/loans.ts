@@ -20,8 +20,8 @@ export function tokenFor(sym: string): TestToken {
   return t;
 }
 
-export async function marketFor(t: TestToken) {
-  const [coin, hist] = await Promise.all([coinDetail(t.coingeckoId), dailyPrices(t.coingeckoId)]);
+export async function marketFor(t: TestToken, fresh = false) {
+  const [coin, hist] = await Promise.all([coinDetail(t.coingeckoId, { fresh }), dailyPrices(t.coingeckoId)]);
   const prices = hist.map((p) => p[1]);
   const maxUsd = coin.volume24h ? coin.volume24h * RULES.maxCoverOfVolume : null;
   return { coin, hist, prices, maxUsd };
@@ -29,8 +29,10 @@ export async function marketFor(t: TestToken) {
 
 /** Every loan size and length for an amount of a test token. */
 export async function previewLoans(sym: string, amount: number) {
+  if (!Number.isFinite(amount) || amount < 0) throw new Error("Enter a valid token amount.");
   const t = tokenFor(sym);
   const m = await marketFor(t);
+  if (!(m.coin.price > 0)) throw new Error(`No live price for ${t.symbol} right now.`);
   const collateralUsd = amount > 0 ? amount * m.coin.price : 0;
   return {
     token: t,
@@ -50,16 +52,23 @@ export async function signLoan(body: { token: string; amount: number; ltvPct: nu
   const t = tokenFor(body.token);
   const borrower = new PublicKey(body.borrower);
   const amount = Number(body.amount);
-  if (!(amount > 0)) throw new Error("Pick how many tokens to put up.");
-  if (!LOAN.ltvs.includes(Number(body.ltvPct)) || !LOAN.days.includes(Number(body.days))) throw new Error("Pick a loan size and length that Parachute offers.");
-  const m = await marketFor(t);
+  if (!Number.isFinite(amount) || !(amount > 0)) throw new Error("Pick how many tokens to put up.");
+  const ltvPct = Number(body.ltvPct);
+  const days = Number(body.days);
+  if (!Number.isFinite(ltvPct) || !Number.isFinite(days) || !LOAN.ltvs.includes(ltvPct) || !LOAN.days.includes(days))
+    throw new Error("Pick a loan size and length that Parachute offers.");
+  const m = await marketFor(t, true);
+  if (!(m.coin.price > 0)) throw new Error(`No live price for ${t.symbol} right now.`);
   const collateralUsd = amount * m.coin.price;
-  const r = loanPrice({ prices: m.prices, collateralUsd, ltvPct: Number(body.ltvPct), days: Number(body.days), maxUsd: m.maxUsd });
+  if (!Number.isFinite(collateralUsd)) throw new Error("Token amount is out of range.");
+  const r = loanPrice({ prices: m.prices, collateralUsd, ltvPct, days, maxUsd: m.maxUsd });
   if (!r.ok) throw new Error(r.reason);
   const now = BigInt(Math.floor(Date.now() / 1000));
   const id = new BigUint64Array(1);
   crypto.getRandomValues(id);
-  const collateralAmount = BigInt(Math.round(amount * 10 ** t.decimals));
+  const rawCollateral = Math.round(amount * 10 ** t.decimals);
+  if (!Number.isSafeInteger(rawCollateral) || rawCollateral <= 0) throw new Error("Token amount is out of range.");
+  const collateralAmount = BigInt(rawCollateral);
   const principal = BigInt(Math.round(r.principal * 1e6));
   const fee = BigInt(Math.max(1, Math.round(r.fee * 1e6)));
   const l: LoanQuote = {
@@ -122,7 +131,7 @@ export async function listLoans(borrower?: string) {
 
 export async function readBook() {
   const acc = await connection.getAccountInfo(bookPda());
-  if (!acc) return null;
+  if (!acc || !acc.owner.equals(PROGRAM_ID)) return null;
   const b = decodeBook(acc.data);
   return { lent: Number(b.lent) / 1e6, opened: Number(b.opened), repaid: Number(b.repaid), defaulted: Number(b.defaulted) };
 }
@@ -131,7 +140,7 @@ export async function readBook() {
 export async function closeUnpaid(address: string) {
   const key = new PublicKey(address);
   const acc = await connection.getAccountInfo(key);
-  if (!acc) throw new Error("No such loan.");
+  if (!acc || !acc.owner.equals(PROGRAM_ID)) throw new Error("No such loan.");
   const l = decodeLoan(acc.data);
   if (l.status !== 0) throw new Error("This loan has already ended.");
   if (Date.now() / 1000 <= Number(l.expiry) + LOAN.graceDays * 86_400) throw new Error("This loan can still be paid back.");

@@ -18,11 +18,11 @@ const FLOORS = [10, 15, 20, 25, 30] as const;
 const MAX_ROWS = 10;
 const STABLES = /^(USDC|USDT|PYUSD|USDS|USDE|DAI|FDUSD|USDG|EURC)$/i;
 // A spread of well-known Solana tokens, for anyone without a mainnet wallet to hand.
-const SAMPLE: { id: string; usd: number }[] = [
-  { id: "bonk", usd: 400 },
-  { id: "dogwifcoin", usd: 300 },
-  { id: "jupiter-exchange-solana", usd: 300 },
-  { id: "popcat", usd: 200 },
+const SAMPLE: { id: string; symbol: string; usd: number }[] = [
+  { id: "bonk", symbol: "BONK", usd: 400 },
+  { id: "dogwifcoin", symbol: "WIF", usd: 300 },
+  { id: "jupiter-exchange-solana", symbol: "JUP", usd: 300 },
+  { id: "popcat", symbol: "POPCAT", usd: 200 },
 ];
 
 type GridQ = { tenor: number; floorPct: number; ok: boolean; reason?: string; rate: number; pAny: number; maxCoverUsd: number | null; limitDrop: number; floorDrop: number };
@@ -174,7 +174,7 @@ export default function WalletPage() {
     setErr(null);
     setBasket(null);
     setSource({ kind: "sample", label: "Sample wallet" });
-    priceRows(SAMPLE.map((s) => ({ id: s.id, symbol: s.id.slice(0, 4).toUpperCase(), usd: s.usd, on: true, cover: s.usd, edited: false })));
+    priceRows(SAMPLE.map((s) => ({ id: s.id, symbol: s.symbol, usd: s.usd, on: true, cover: s.usd, edited: false })));
   }, [priceRows]);
 
   // Start from the connected wallet, or the sample when none is connected.
@@ -210,7 +210,8 @@ export default function WalletPage() {
       }),
     [rows, tenor, floorPct],
   );
-  const chosen = view.filter((v) => v.ok && v.r.on && !v.r.result?.sig);
+  const chosen = view.filter((v) => v.ok && v.r.on && v.cover >= 1 && !v.r.result?.sig);
+  const hasEmptyCover = view.some((v) => v.ok && v.r.on && v.cover < 1 && !v.r.result?.sig);
   const totalCover = chosen.reduce((t, v) => t + v.cover, 0);
   const totalPremium = chosen.reduce((t, v) => t + v.premium, 0);
   const maxPayout = chosen.reduce((t, v) => t + v.cover * (v.q!.limitDrop - v.q!.floorDrop), 0);
@@ -367,9 +368,21 @@ export default function WalletPage() {
       </section>
 
       <section className="space-y-4">
-        <div className="flex flex-wrap items-center gap-3">
-          <Segmented label="How long" options={LENGTHS} value={tenor as (typeof LENGTHS)[number]} onChange={setTenor} render={(d) => (d === 1 ? "1 day" : `${d} days`)} />
-          <Segmented label="Floor" options={FLOORS} value={floorPct as (typeof FLOORS)[number]} onChange={setFloorPct} render={(f) => `−${f}%`} />
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+          <Segmented
+            wide
+            label="How long"
+            options={LENGTHS}
+            value={tenor as (typeof LENGTHS)[number]}
+            onChange={setTenor}
+            render={(d) => (
+              <>
+                <span className="sm:hidden">{d}d</span>
+                <span className="hidden sm:inline">{d === 1 ? "1 day" : `${d} days`}</span>
+              </>
+            )}
+          />
+          <Segmented wide label="Floor" options={FLOORS} value={floorPct as (typeof FLOORS)[number]} onChange={setFloorPct} render={(f) => `−${f}%`} />
         </div>
         <p className="text-sm text-ink-2">
           If a token ends {tenor === 1 ? "the day" : `the ${tenor} days`} more than {floorPct}% below today&apos;s price, you&apos;re paid the drop past the floor, in USDC.
@@ -414,13 +427,14 @@ export default function WalletPage() {
                       <span className="text-sm text-ink-3">$</span>
                       <input
                         inputMode="numeric"
-                        value={cover.toLocaleString("en-US")}
+                        value={cover ? cover.toLocaleString("en-US") : ""}
+                        placeholder="0"
                         onChange={(e) => {
                           const n = Number(e.target.value.replace(/[^0-9]/g, ""));
                           setRow(r.id, { cover: Math.min(100_000, n), edited: true });
                         }}
                         aria-label={`${r.symbol} cover in dollars`}
-                        className="min-h-10 w-20 bg-transparent px-1 text-right text-sm font-semibold text-ink num outline-none"
+                        className="min-h-10 w-20 bg-transparent px-1 text-right text-sm font-semibold text-ink num outline-none placeholder:text-ink-3"
                       />
                     </label>
                     <div className="w-20 text-right">
@@ -430,6 +444,9 @@ export default function WalletPage() {
                   </>
                 )}
               </div>
+              {ok && r.on && cover < 1 && !r.result?.sig && (
+                <p className="w-full text-xs text-warn md:pl-20">Enter at least $1, or uncheck {r.symbol} to skip it.</p>
+              )}
               {r.result?.error && <p className="w-full text-xs text-bad md:pl-20">{r.result.error}</p>}
             </li>
           ))}
@@ -482,8 +499,8 @@ export default function WalletPage() {
         )}
 
         <div className="flex flex-wrap items-center gap-3">
-          <button onClick={protectAll} disabled={!!busy || pricing || (!!publicKey && (!chosen.length || overVault))} className="btn-accent">
-            {!publicKey ? "Connect a wallet to buy" : chosen.length ? `Protect all ${chosen.length} for ${fmtUsd(totalPremium)}` : "Nothing to protect"}
+          <button onClick={protectAll} disabled={!!busy || pricing || hasEmptyCover || (!!publicKey && (!chosen.length || overVault))} className="btn-accent">
+            {!publicKey ? "Connect a wallet to buy" : hasEmptyCover ? "Enter a cover amount" : chosen.length ? `Protect all ${chosen.length} for ${fmtUsd(totalPremium)}` : "Nothing to protect"}
           </button>
           {publicKey && funds && (
             <span className="text-sm text-ink-2 num">
@@ -502,10 +519,10 @@ export default function WalletPage() {
         {busy && <p className="text-sm text-ink-2">{busy}</p>}
         {covered > 0 && !busy && (
           <p className="text-sm text-good">
-            {covered} {covered === 1 ? "policy is" : "policies are"} live. <Link href="/policies" className="underline underline-offset-2">See them in Policies</Link>.
+            {covered} {covered === 1 ? "cover is" : "covers are"} live. <Link href="/policies" className="underline underline-offset-2">See them in Covers</Link>.
           </p>
         )}
-        <p className="text-xs text-ink-3">One approval signs every policy. Each one is still its own policy, settled on its own token&apos;s price.</p>
+        <p className="text-xs text-ink-3">One approval signs every cover. Each one is still its own cover, settled on its own token&apos;s price.</p>
       </section>
 
       <Attribution />

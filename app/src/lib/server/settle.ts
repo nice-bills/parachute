@@ -6,14 +6,14 @@ import { coinByMint, rangePrices } from "../coingecko";
 import { twap, settleWindowMs, Tenor } from "../pricing";
 import { onchainAvailable, onchainSettlePrice } from "./anyToken";
 import { holderOf } from "./covers";
-import { decodePolicy, ed25519Ix, priceToU128, settleMessage, settlePolicyIx, u128ToPrice } from "../onchain";
+import { PROGRAM_ID, decodePolicy, ed25519Ix, priceToU128, settleMessage, settlePolicyIx, u128ToPrice } from "../onchain";
 
 // Settle an expired policy. The price is the time-weighted average of CoinGecko
 // prices over the window before expiry, so one trade at the last minute can't move it.
 // Anyone may ask for this; the oracle signs the price and pays the fee.
 export async function settlePolicy(key: PublicKey) {
   const acc = await connection.getAccountInfo(key);
-  if (!acc) throw new Error("No such policy.");
+  if (!acc || !acc.owner.equals(PROGRAM_ID)) throw new Error("No such policy.");
   const p = decodePolicy(acc.data);
   if (p.status !== 0) throw new Error("This policy is already settled.");
   const expiryMs = Number(p.expiry) * 1000;

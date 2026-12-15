@@ -31,7 +31,8 @@ export async function GET(req: Request) {
         </div>
         <div style={{ flex: 1, display: "flex", flexDirection: "column", justifyContent: "center", marginTop: 28, background: "#f3efe6", borderRadius: 40, padding: "44px 56px", color: "#151412" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 24 }}>
-            {logo ? <img src={logo} width={96} height={96} style={{ borderRadius: 48 }} /> : <div style={{ display: "flex", width: 96, height: 96, borderRadius: 48, background: "#d9d3c6" }} />}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            {logo ? <img src={logo} alt="" width={96} height={96} style={{ borderRadius: 48 }} /> : <div style={{ display: "flex", width: 96, height: 96, borderRadius: 48, background: "#d9d3c6" }} />}
             <div style={{ display: "flex", fontSize: 76, fontWeight: 800, letterSpacing: -2 }}>{`Protect your ${sym}`}</div>
           </div>
           <div style={{ display: "flex", fontSize: 38, color: "#45423c", marginTop: 26, lineHeight: 1.3 }}>

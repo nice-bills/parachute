@@ -17,13 +17,13 @@ const params = (req: Request) => {
   const u = new URL(req.url);
   const floor = FLOORS.indexOf(Number(u.searchParams.get("floor") ?? 10));
   const days = u.searchParams.get("days") === "1" ? 1 : 7;
-  return { u, token: u.searchParams.get("token") || "bonk", floor: floor < 0 ? 0 : floor, days: days as 1 | 7, cover: Number(u.searchParams.get("cover") ?? 0) };
+  return { token: u.searchParams.get("token") || "bonk", floor: floor < 0 ? 0 : floor, days: days as 1 | 7, cover: Number(u.searchParams.get("cover") ?? 0) };
 };
 const usd = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: n < 100 ? 2 : 0, maximumFractionDigits: 2 });
 
 export async function GET(req: Request) {
   await dynamicRequest();
-  const { u, token, floor, days } = params(req);
+  const { token, floor, days } = params(req);
   try {
     const t = await quotesFor(token);
     const q = t.quotes.find((x) => x.tenor === days && x.layer === floor)!;

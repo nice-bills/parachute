@@ -272,6 +272,7 @@ export function quote(inp: QuoteInput): QuoteOutput {
   const textbook = lognormalPrice(prices, tenor, layer);
   const stats = priors?.tiers?.[tier];
   let peer = peerFor(stats, tenor, layer);
+  const span = layer.limitDrop - layer.floorDrop;
   // Floors outside 10-30% take the peer payout at the nearest of those floors, scaled by
   // how the token's own payout changes from there, so the price doesn't jump at 10% or 30%.
   const f = Math.round(layer.floorDrop * 100);
@@ -279,11 +280,16 @@ export function quote(inp: QuoteInput): QuoteOutput {
   const pa = !peer && anchor ? peerFor(stats, tenor, layerFor(anchor)) : undefined;
   if (pa && anchor) {
     const own = inp.sim ? simStats(inp.sim, layerFor(anchor)) : simulate(prices, tenor, layerFor(anchor));
-    const scale = (x: number, y: number) => (y > 0 ? x / y : 1);
+    const scale = (x: number, y: number) => {
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return 1;
+      if (y > 0) return x / y;
+      if (anchor === 30 && x === 0) return 0;
+      return 1;
+    };
     peer = {
-      expPayout: pa.expPayout * scale(sim.expPayout, own.expPayout),
-      pAny: Math.min(1, pa.pAny * scale(sim.pAny, own.pAny)),
-      pFull: Math.min(1, pa.pFull * scale(sim.pFull, own.pFull)),
+      expPayout: Math.min(span, Math.max(0, pa.expPayout * scale(sim.expPayout, own.expPayout))),
+      pAny: Math.min(1, Math.max(0, pa.pAny * scale(sim.pAny, own.pAny))),
+      pFull: Math.min(1, Math.max(0, pa.pFull * scale(sim.pFull, own.pFull))),
       tokens: pa.tokens,
     };
   }
@@ -307,6 +313,8 @@ export function quote(inp: QuoteInput): QuoteOutput {
     reason = `No cover: a ${(pFull * 100).toFixed(1)}% chance of paying the full limit is above the 10% rule.`;
   else if (pAny > RULES.maxPAny)
     reason = `No cover: a ${(pAny * 100).toFixed(0)}% chance of a payout makes this a bet, not insurance.`;
+  else if (rate >= span)
+    reason = "No cover: the price of this floor would exceed its maximum payout.";
 
   return {
     ok: !reason,
@@ -456,7 +464,7 @@ export function sellBackPrice(i: SellBackInput): SellBackOutput {
   const tenor = Math.round(totalDays) as Tenor;
   if ((i.expiry - i.now) * 1000 <= settleWindowMs(tenor))
     return { ok: false, reason: `It's in its last ${tenor <= 1 ? 6 : 24} hours, when the settlement price is being averaged. It settles at the end.` };
-  if (!(i.spot > 0)) return { ok: false, reason: "No price for this token right now." };
+  if (!(i.spot > 0) || !(i.s0 > 0) || !(totalDays > 0)) return { ok: false, reason: "No price for this token right now." };
   const r = logReturns(i.history.slice(-91).map((p) => p[1]));
   if (r.length < 7) return { ok: false, reason: "Not enough recent prices to value it." };
   const ewma = ewmaVol(r).at(-1)!;
@@ -464,15 +472,23 @@ export function sellBackPrice(i: SellBackInput): SellBackOutput {
   const sd = Math.sqrt(recent.reduce((a, x) => a + x * x, 0) / recent.length);
   const vol = Math.max(ewma, sd);
   const tokens = i.cover / i.s0;
+  const maxPayout = tokens * (i.floor - i.limit);
   const value = tokens * putSpread(i.spot, i.floor, i.limit, vol, daysLeft);
+  const valueAtStart = tokens * putSpread(i.s0, i.floor, i.limit, vol, daysLeft);
   let offer = SELLBACK.pay * value;
   let capped = false;
   const unused = i.premium * Math.min(1, daysLeft / totalDays);
-  if (i.spot >= i.s0 && offer > unused) {
-    offer = unused;
+  const intrinsic = Math.min(maxPayout, Math.max(0, (i.floor - i.spot) / i.s0) * i.cover);
+  // Cap smoothly using the model's own delta from s0 (paying 85% of unused premium + 85% of
+  // model value gain, floored at 85% of intrinsic) so immediate buy-and-sell-back cannot profit
+  // on flat prices or small dips when recent vol exceeds the purchase model.
+  const deltaValue = Math.max(0, value - valueAtStart);
+  const smoothCap = Math.max(SELLBACK.pay * intrinsic, SELLBACK.pay * (unused + deltaValue));
+  if (offer > smoothCap) {
+    offer = smoothCap;
     capped = true;
   }
-  offer = Math.min(offer, tokens * (i.floor - i.limit));
+  offer = Math.min(offer, maxPayout);
   offer = Math.floor(offer * 1e6) / 1e6;
   if (offer < SELLBACK.minUsd) return { ok: false, reason: "It's worth less than a cent right now." };
   return { ok: true, offer, value, vol, daysLeft, capped, inWindow: false };

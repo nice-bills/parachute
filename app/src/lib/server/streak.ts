@@ -23,7 +23,7 @@ export async function walletStreak(owner: PublicKey, opts: { settle?: boolean } 
   }
   return streakFrom(
     pols
-      .filter(({ p }) => Number(p.expiry) <= now)
+      .filter(({ p }) => Number(p.expiry) <= now && (p.status === 0 || p.status === 1 || p.status === 2))
       .map(({ p }) => ({
         expiry: Number(p.expiry),
         coverUsd: Number(p.cover) / 1e6,

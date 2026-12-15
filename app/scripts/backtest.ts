@@ -12,6 +12,7 @@ import { useFileCache } from "./file-cache";
 import { marketsByCategory, dailyPrices, MarketRow } from "../src/lib/coingecko";
 import { LAYERS, Layer, Tenor, Tier, tierFor, simulate, lognormalPrice, payoutFraction, RULES, layerKey } from "../src/lib/pricing";
 
+// eslint-disable-next-line react-hooks/rules-of-hooks
 useFileCache();
 const PER_TIER = Number(process.env.PER_TIER ?? 25);
 const PATHS = 3000;

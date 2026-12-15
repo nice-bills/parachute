@@ -2,7 +2,7 @@ import { NextResponse, connection as dynamicRequest } from "next/server";
 import { PublicKey } from "@solana/web3.js";
 import { connection } from "@/lib/server/chain";
 import { coinByMint } from "@/lib/coingecko";
-import { decodePolicy, STATUS, u128ToPrice } from "@/lib/onchain";
+import { PROGRAM_ID, decodePolicy, STATUS, u128ToPrice } from "@/lib/onchain";
 import { siteOrigin } from "@/lib/server/origin";
 
 // What a wallet shows for a cover token: its name, picture and terms, read from the policy on
@@ -20,8 +20,13 @@ export async function GET(req: Request, ctx: { params: Promise<{ policy: string 
     return NextResponse.json({ error: "Not a policy address" }, { status: 400 });
   }
   const acc = await connection.getAccountInfo(key);
-  if (!acc) return NextResponse.json({ error: "No such policy" }, { status: 404 });
-  const p = decodePolicy(acc.data);
+  if (!acc || !acc.owner.equals(PROGRAM_ID)) return NextResponse.json({ error: "No such policy" }, { status: 404 });
+  let p: ReturnType<typeof decodePolicy>;
+  try {
+    p = decodePolicy(acc.data);
+  } catch {
+    return NextResponse.json({ error: "No such policy" }, { status: 404 });
+  }
   const ref = await coinByMint(p.coveredMint.toBase58()).catch(() => null);
   const sym = ref?.symbol?.toUpperCase() ?? "token";
   const origin = siteOrigin(req);

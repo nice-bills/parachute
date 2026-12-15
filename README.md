@@ -16,7 +16,7 @@ It works like travel insurance, but for a token you're holding this week.
 
 Small tokens crash often, and nobody sells protection for them.
 
-In CoinGecko's daily prices for the past year, **62 of 83 volatile Solana tokens lost 30% or more in a single week at least once**. The median token's worst week was a 34% drop. Big tokens like SOL have options markets. A memecoin holder has two choices: sell, or watch.
+In a CoinGecko daily-price sample over the past year, **62 of 83 volatile Solana tokens lost 30% or more in a single week at least once**. The median token's worst week was a 34% drop. Big tokens like SOL have options markets. A memecoin holder has two choices: sell, or watch.
 
 ## What it does
 
@@ -47,7 +47,7 @@ In CoinGecko's daily prices for the past year, **62 of 83 volatile Solana tokens
 4. When the policy ends, press **Settle** on the policies page. The program uses the average CoinGecko price over the last 6 hours (1-day) or 24 hours (7-day) and pays you if it's below your floor.
 5. People who deposit into the vault earn the premiums, and carry the risk.
 
-**Stocks and gold:** xStocks and tokenized gold follow markets that close at weekends, so they get 7-day cover only, bought on a weekday (UTC), and every policy ends on a trading day. They're priced on their own history (crypto peers would mislead), and are listed only when they trade at least $1M a day on CoinGecko, so the settlement price is fair.
+**Stocks and gold:** xStocks and tokenized gold follow markets that close at weekends, so they get 7- or 14-day cover, bought on a weekday (UTC), and every policy ends on a trading day. They're priced on their own history (crypto peers would mislead), and are listed only when they trade at least $1M a day on CoinGecko, so the settlement price is fair.
 
 **Example:** you cover $1,000 of BONK for 7 days with a floor 10% down and a limit 40% down. If BONK ends 25% down, you get $150. If it ends 50% down, you get the most this floor pays: $300.
 
@@ -61,13 +61,13 @@ In CoinGecko's daily prices for the past year, **62 of 83 volatile Solana tokens
 | | |
 |---|---|
 | ![Proof page](docs/screenshots/proof.png) | ![Try-to-cheat page](docs/screenshots/red-team.png) |
-| **The prices hold up on a year of real crashes.** Paid out vs. priced: Parachute 0.80, textbook model 0.57 (1.00 is perfect). | **28 attacks against the live program, all refused.** Each one is a real transaction, simulated on devnet. |
+| **The prices hold up on a year of real crashes.** Paid out vs. priced: Parachute 0.80, textbook model 0.57 (1.00 is perfect). | **Up to 29 live devnet attacks, all refused.** Each one is a real transaction, simulated on devnet. |
 | ![Policies](docs/screenshots/policies.png) | |
 | **Real policies on devnet**, settled from CoinGecko prices. | |
 
-- **Backtest (`/proof`):** we priced 36,057 past floors on 80 tokens, each using only prices known on that day, then checked what actually happened. Parachute's prices matched real payouts more closely than the textbook model overall, for both lengths, and for micro, small and mid caps. It charged micro caps 45% less than the textbook, and the vault still made money on them.
+- **Backtest (`/proof`):** we priced 36,057 past floors on 80 tokens (the CoinGecko universe filtered to volatile tokens with at least 60 days of history, capped at 25 per size tier), each using only prices known on that day, then checked what actually happened. Parachute's prices matched real payouts more closely than the textbook model overall, for both lengths, and for micro, small and mid caps. It charged micro caps 45% less than the textbook, and the vault still made money on them.
 - **What it gets wrong:** it overcharges the 6 large caps (too few peers), and in a head-to-head where buyers always take the cheaper price, the textbook vault earned more than Parachute (both were profitable). The token list is today's CoinGecko list, so tokens that died and were delisted are missing; that understates crashes. All of this is on the proof page.
-- **Attack tests:** 17 checks on a local chain (`npm run e2e:local`), 28 on devnet (`/red-team`), and 13 for auto-renew on a local chain (`app/scripts/plan-local.ts`), covering quotes, settlement, sell-back, the vault, loans and cover tokens.
+- **Attack tests:** 17 checks on a local chain (`npm run e2e:local`), up to 29 on devnet (`/red-team`, 27–29 run depending on active devnet covers, all refused), and 13 for auto-renew on a local chain (`app/scripts/plan-local.ts`), covering quotes, settlement, sell-back, the vault, loans and cover tokens.
 
 ## How a cover settles, and who controls the price
 
@@ -184,7 +184,7 @@ Then `npm run dev`, set your wallet to the local network, press **Get test USDC*
 
 ### 3. Host it always on (Modal)
 
-[`modal/parachute.py`](modal/parachute.py) builds the app into a container and keeps one copy running, so there is no warm-up. It reads its secrets from a Modal secret named `parachute` (`ORACLE_SEED`, `SITE_PASSWORD`, `COINGECKO_API_KEY`) and keeps the Explore table on a Modal Volume. `SITE_URL` sets the address that Blinks and cover tokens link to; the live site uses https://getparachute.onrender.com, a Render rewrite to the Modal app. That one running copy also settles ended covers and renews auto-renewing ones every few minutes.
+[`modal/parachute.py`](modal/parachute.py) builds the app into a container and keeps one copy running, so there is no warm-up. It reads its secrets from a Modal secret named `parachute` (`ORACLE_SEED`, `COINGECKO_API_KEY`) and keeps the Explore table on a Modal Volume. `SITE_URL` sets the address that Blinks and cover tokens link to; the live site uses https://getparachute.onrender.com, a Render rewrite to the Modal app. That one running copy also settles ended covers and renews auto-renewing ones every few minutes.
 
 ```bash
 pip install modal
@@ -216,6 +216,7 @@ modal deploy modal/parachute.py  # prints the site's address
 - The backtest misses delisted tokens, so real crash rates are likely higher than it shows.
 - Buy with a floor fills from a test pool on devnet, at Jupiter's (or CoinGecko's) mainnet price. On mainnet the same transaction would call Jupiter's swap instead.
 - Public devnet RPC won't search token accounts by mint, so the app finds who holds a cover token from the token's recent transactions, then checks that account directly. The program itself checks the holder on every payout and sell-back, so a wrong guess can only make a transaction fail, never pay the wrong wallet.
+- Planned v2 on-chain improvements for mainnet readiness: (a) allowing `settle_policy` to release reserved vault funds if a cover token's supply has been burned to 0, and (b) adding an escrow liquidation/sweep instruction for defaulted loan collateral and enforcing the 50% utilization cap jointly across covers and loans.
 
 ## Layout
 
