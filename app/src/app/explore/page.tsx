@@ -69,12 +69,21 @@ export default function ExplorePage() {
     <div className="space-y-4">
       <PageHead title="Markets" lede="What it costs to protect $1,000 for a week. Tap one to cover it." />
 
-      <div className="-mx-3 flex gap-2 overflow-x-auto px-3 pb-1 sm:mx-0 sm:px-0" role="group" aria-label="Kind of token">
-        {[{ id: "all", label: "All" }, ...groups.map((g) => ({ id: g.id as string, label: SHORT[g.id] ?? g.name }))].map((g) => (
-          <button key={g.id} aria-pressed={group === g.id} onClick={() => setGroup(g.id)} className={`chip shrink-0 ${group === g.id ? "seg-on" : ""}`}>
-            {g.label}
-          </button>
-        ))}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="-mx-3 flex gap-2 overflow-x-auto px-3 pb-1 sm:mx-0 sm:px-0" role="group" aria-label="Kind of token">
+          {[{ id: "all", label: "All" }, ...groups.map((g) => ({ id: g.id as string, label: SHORT[g.id] ?? g.name }))].map((g) => (
+            <button key={g.id} aria-pressed={group === g.id} onClick={() => setGroup(g.id)} className={`chip shrink-0 ${group === g.id ? "seg-on" : ""}`}>
+              {g.label}
+            </button>
+          ))}
+        </div>
+        <Link
+          href="/vix"
+          className="inline-flex items-center gap-1.5 rounded-full border border-line-strong bg-sunk px-3.5 py-2 text-xs font-bold text-ink transition-colors hover:border-accent"
+        >
+          <span className="h-2 w-2 rounded-full bg-accent" />
+          Solana Long-Tail VIX →
+        </Link>
       </div>
 
       {err && <div className="rounded-2xl bg-bad/15 px-4 py-3 text-sm text-bad">{err}</div>}
