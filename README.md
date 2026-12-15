@@ -1,6 +1,6 @@
 # Parachute
 
-**In plain words:** Parachute lets anyone who holds a small Solana token buy a price floor for a day or a week. If the token falls past the floor, they get paid in USDC. Today the only protection is selling. With Parachute you keep the token and still have a safety net.
+**In plain words:** Parachute lets anyone who holds a small Solana token buy a price floor for a day or a week. If the token falls past the floor, they get paid in USDC, a digital dollar. Today the only protection is selling. With Parachute you keep the token and still have a safety net.
 
 It works like travel insurance, but for a token you're holding this week.
 
@@ -31,7 +31,7 @@ In a CoinGecko daily-price sample over the past year, **62 of 83 volatile Solana
 - **You see a fair price, and why.** Every price is worked out from that token's own history on CoinGecko, blended with how similar tokens crashed, and shown next to the textbook price.
 - **You say it in one sentence and see it on a chart.** "Protect $1,000 of BONK for 7 days. If it falls more than 10%, I get paid." Drag the floor line on the price chart and the sentence and price follow; edit the sentence and the line moves.
 - **You see how often it would have paid.** The chart shades every past week this exact cover would have paid out ("13 of the last 52 weeks").
-- **Solana Long-Tail VIX (`/vix`, `/api/vix`, `/api/vix/badge`).** A live fear and crash-cost index comparing what 7-day −10% crash protection costs across Solana memecoins, majors, tokenized stocks (xStocks), and gold — computed from CoinGecko history, paired with live on-chain `ProtectionIndex` PDAs (`["index", mint]`) and an embeddable SVG badge so any protocol, trading bot, or dashboard can consume Solana tail risk directly.
+- **A crash-cost index for the long tail (`/vix`).** The Long-Tail VIX shows what it costs to insure against a 10% weekly drop across Solana memecoins, majors, tokenized stocks (xStocks) and gold. Each token's score is 55% its last 30 days of CoinGecko volatility and 45% what a 7-day, 10% floor costs, on the same yearly scale as the VIX. The headline is the median memecoin score. The same numbers are at `/api/vix` and as an SVG badge at `/api/vix/badge`, and the floor prices behind them are onchain in the index accounts below (`publish_index`), so a bot or another program can read them too.
 - **You can compare across the long tail.** The Explore page ranks what a week of protection costs on 19 Solana tokens: majors, memecoins, tokenized stocks (xStocks) and tokenized gold.
 - **Clean covers get cheaper.** Each cover in a row that ends without a payout takes 5% off your next one, up to 15%. It's read from your own policies onchain, so there's no account to keep.
 - **You can earn the other side.** Deposit test USDC in the vault and you own a share of every premium that comes in and every payout that goes out. The Vault page shows your share, what it has earned since you joined and the yearly pace from the last 7 days. You can't withdraw money that backs cover already sold.
@@ -217,7 +217,9 @@ modal deploy modal/parachute.py  # prints the site's address
 - The backtest misses delisted tokens, so real crash rates are likely higher than it shows.
 - Buy with a floor fills from a test pool on devnet, at Jupiter's (or CoinGecko's) mainnet price. On mainnet the same transaction would call Jupiter's swap instead.
 - Public devnet RPC won't search token accounts by mint, so the app finds who holds a cover token from the token's recent transactions, then checks that account directly. The program itself checks the holder on every payout and sell-back, so a wrong guess can only make a transaction fail, never pay the wrong wallet.
-- Planned v2 on-chain improvements for mainnet readiness: (a) allowing `settle_policy` to release reserved vault funds if a cover token's supply has been burned to 0, and (b) adding an escrow liquidation/sweep instruction for defaulted loan collateral and enforcing the 50% utilization cap jointly across covers and loans.
+- If someone burns a cover token, the money reserved for that cover stays locked in the vault. A fix would let `settle_policy` release it once the token's supply is 0.
+- When a loan goes unpaid the vault keeps the collateral, but it stays in the program's escrow: there's no instruction yet to move it out or sell it.
+- A new loan counts both covers and loans against the 50% cap. A new cover counts only other covers, so cover sold after loans can take the total past 50%. These last three need fixing before mainnet.
 
 ## Layout
 
